@@ -33,6 +33,7 @@ def main():
     ap.add_argument("--matches", type=int, default=0, help="arret apres ce nombre de matchs (0 = au temps)")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--base", type=int, default=0, help="premiere graine explicite (remplace CONFIRM_SEED + seed)")
     ap.add_argument("--out", default="joker_confirm")
     args = ap.parse_args()
     torch.set_num_threads(1)
@@ -47,7 +48,7 @@ def main():
 
     cand, cand_info = load(args.cand)
     champ, champ_info = load(args.champ)
-    base = CONFIRM_SEED + (args.seed % 1000) * 10007
+    base = args.base or CONFIRM_SEED + (args.seed % 1000) * 10007
     d_champ, d_heur_c, d_heur_k = [], [], []
     end, done = time.time() + args.minutes * 60, 0
     with mp.Pool(args.workers) as pool:

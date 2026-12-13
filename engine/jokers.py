@@ -30,14 +30,14 @@ import random
 
 from engine.cards import NUM_PLAYERS, legal_plays, suit_of, rank_of, trick_winner as classic_trick_winner
 
-JOKER_SPEC_HASH = "3fed1167140e1c96"  # 3fed : Fumee de Pipe recyclee (fumee_de_pipe2, BALANCE2_REPLACED, whist-4-it fe40498) ; 55e9 : equilibrage 15/11 -- Double Valet 2 ⚡, Lune Noire 1 ⚡, Beau Valet / Meche Courte / Defausse Discrete recycles (BALANCE_REPLACED, whist-4-it) ; 0e9a : sous Inversion/Traitre, une coupe -> le plus faible atout gagne (whist-4-it 1.2.18) ; f165 : garde defausse vide de La Peche2 (whist-4-it) ; acb9 : La Peche au choix (la_peche2), un joker gratuit relance dans la donne coute 1 (whist-4-it 9f25355) ; 473e : grille revue sur la mesure 22d8 (whist-4-it bbb9a97) ; 22d8 : 2 ⚡ par donne sous dominion (3 hors dominion) ; 8ebd : grille G2 raretes/couts (mesure des moments utiles 515d) ; fc90 : defausse due d'un sort de Feu de Paille2 payee apres lui (bots compris) ; 515d : pas de remelange en cours de donne (dominion) ; ee3a : bot_spares joueur
+JOKER_SPEC_HASH = "55dcde61a5b9d188"  # 55dc : le Moine montre 2 cartes (RogueBosses.shown_cards, whist-4-it 3930709, 02/12), affichage humain seul ; 3fed : Fumee de Pipe recyclee (fumee_de_pipe2, BALANCE2_REPLACED, whist-4-it fe40498) ; 55e9 : equilibrage 15/11 -- Double Valet 2 ⚡, Lune Noire 1 ⚡, Beau Valet / Meche Courte / Defausse Discrete recycles (BALANCE_REPLACED, whist-4-it) ; 0e9a : sous Inversion/Traitre, une coupe -> le plus faible atout gagne (whist-4-it 1.2.18) ; f165 : garde defausse vide de La Peche2 (whist-4-it) ; acb9 : La Peche au choix (la_peche2), un joker gratuit relance dans la donne coute 1 (whist-4-it 9f25355) ; 473e : grille revue sur la mesure 22d8 (whist-4-it bbb9a97) ; 22d8 : 2 ⚡ par donne sous dominion (3 hors dominion) ; 8ebd : grille G2 raretes/couts (mesure des moments utiles 515d) ; fc90 : defausse due d'un sort de Feu de Paille2 payee apres lui (bots compris) ; 515d : pas de remelange en cours de donne (dominion) ; ee3a : bot_spares joueur
 # a76f (whist-4-it, 06/11) : 12 jokers recycles « a la Dominion » (DOMINION_REPLACED), choix en attente
 # (MatchState.choices / bot_picks), sort gratuit (cast_free), Complice2 rejoue le sort -> regles changees.
 # Empreintes dont les REGLES sont identiques a JOKER_SPEC_HASH (changement de
 # texte ou de cablage seulement) : un reseau entraine sous l'une d'elles est
 # reexporte tel quel avec JOKER_SPEC_HASH. Une regle qui change -> vider la
 # liste (sauf le hash courant) et reentrainer.
-RULE_EQUIVALENT_HASHES = {JOKER_SPEC_HASH}  # a76f : regles changees (avant : 8664, 8261)
+RULE_EQUIVALENT_HASHES = {JOKER_SPEC_HASH, "3fed1167140e1c96"}  # 55dc (13/12) : 3fed equivalente -- les 2 cartes du Moine ne vont a aucun bot ni a l obs (affichage humain) ; reexport iter 38 seulement si docs/mesures/moine-55dc-equivalent-20261213.md passe ; a76f : regles changees (avant : 8664, 8261)
 # 8664 (whist-4-it 6b05a37, 03/11) : JokerAI recoit config + RogueMatch.bosses() ; le Moine (2e regle en Mise
 # Doree contre la Baronne) retire pli/aura du masque bot et du combo-bot meme sans priority (avant : seulement
 # via turn_error sous priority). Masque des bots seulement, aucune regle de jeu -> 8261 equivalent, reexport seul.

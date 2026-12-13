@@ -15,6 +15,14 @@ if [ "${AB_PART:-}" = boss_check ]; then
   gh release upload checkpoint-latest joker_boss_check.json joker_boss_check.md --clobber
   exit 0
 fi
+if [ "${AB_PART:-}" = vs_heur_a ] || [ "${AB_PART:-}" = vs_heur_b ]; then
+  # 13/12 (55dc, docs/mesures/moine-55dc-equivalent-20261213.md, critere ecrit avant) : iter 38 (jokers.pt)
+  # contre bot_wants, graines neuves fixes 82M (a) / 85M (b) ; lire candidat_vs_heuristic
+  B=82000000; [ "$AB_PART" = vs_heur_b ] && B=85000000
+  python -u scripts/joker_confirm.py checkpoints_jokers/jokers.pt checkpoints_jokers/jokers.pt --minutes "$M" --workers 4 --base "$B" --out "joker_$AB_PART"
+  gh release upload checkpoint-latest "joker_$AB_PART.json" "joker_$AB_PART.md" --clobber
+  exit 0
+fi
 if [ -n "${AB_PART:-}" ]; then
   gh release download checkpoint-latest -p jokers_alt.pt.enc -D /tmp --clobber
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in /tmp/jokers_alt.pt.enc -out /tmp/jokers_alt.pt
