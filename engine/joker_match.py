@@ -319,6 +319,9 @@ def _pull(hands, suit, rank):
             return
 
 
+MOINE_SHOWN = 2  # RogueBosses.MOINE_SHOWN
+
+
 def boss_contract(boss, hands, rng):
     """RogueBosses.rig + imposed_contract (mains modifiees sur place)."""
     me = hands[BOSS_SEAT]
@@ -332,6 +335,15 @@ def boss_contract(boss, hands, rng):
                 me.append(o)
                 hands[s].append(c)
         contract = {"type": "misere", "kind": "grande", "declarers": [BOSS_SEAT]}
+        # 55dc (whist-4-it 3930709, 02/12) : RogueBosses.shown_cards -- la plus haute carte de ses 2 couleurs
+        # les plus hautes, face visible. Affichage pour l'humain seulement : aucun bot (ExpertBot, reseaux de
+        # carte, JokerAI) ne la lit en Godot ; ici aussi, cles posees pour la fidelite du contrat.
+        tops = {}
+        for c in me:
+            if suit_of(c) not in tops or rank_of(c) > rank_of(tops[suit_of(c)]):
+                tops[suit_of(c)] = c
+        contract["shown_seat"] = BOSS_SEAT
+        contract["shown_cards"] = sorted(tops.values(), key=rank_of, reverse=True)[:MOINE_SHOWN]
     elif boss == "baronne":
         suit = rng.randrange(4)
         for rank in (12, 11, 10):
