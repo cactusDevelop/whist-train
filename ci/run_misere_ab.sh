@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# part=moine_replay : rejeu de deux donnes de Grande Misere (scripts/moine_replay.py), pas d'A/B.
+if [ "${AB_PART:-}" = moine_replay ]; then
+  python -u scripts/moine_replay.py
+  exit 0
+fi
 # A/B des regles de misere de l'ExpertBot (signalement 24/11 Petite Misere). Mesure seule.
 # Input minutes = duree ; input part = graine (vide = principale). Chaine (meme graine + 7) tant que
 # ci/misere_ab_stop_at (UTC) laisse >= 60 min ; duree = min(330, temps restant - 15).
