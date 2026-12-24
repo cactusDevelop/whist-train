@@ -3,6 +3,8 @@ Mesure seule, cloud. Pour chaque paire (a, b), sur les memes donnes :
 
   regles : le joueur style expert, avec aucun / a / b / a+b en main
            -> gain de chacun, interaction = G(ab) - G(a) - G(b).
+  (24/12, 55dc : l'oracle laisse la regle lancer les jokers pioches ou rendus ; un joker
+  injouable seul y vaut 0 ; avant, Refrain et La Peche n'etaient jamais mesures.)
   oracle : le joueur CHERCHE le combo : meilleur moment de lancer, en connaissant
            la suite de la donne (lancers imposes, tours essayes) -> borne haute.
            Interaction = G*(ab) - G*(a) - G*(b), sur les donnes ou a+b ont ete lances.
@@ -16,8 +18,7 @@ donne est mesuree avec l'energie gonflee dans TOUTES les branches : hypothese.
 Limite : un seul lancer par tour de pli du joueur.
 6483 (etape 05 Synergies) : Chaleur active comme dans un run ; les passifs de la paire
 sont armes en debut de branche, ceux du deck retires ; une paire de LATER mesure le
-report : le 1er joker a la donne 1, le 2e seulement a la donne suivante. Seule en main,
-une carte comme Feu de Paille recoit toute l'energie : gain a lire comme un plafond.
+report : le 1er joker a la donne 1, le 2e seulement a la donne suivante.
 
 Usage : python scripts/pair_jokers.py --minutes 15 --workers 4
 """
@@ -38,18 +39,34 @@ from engine import jokers as J
 from scripts import joker_profit as P
 
 PAIRS = [
-    ("complice", "kermesse", ""),
-    ("complice", "addition", ""),
-    ("complice", "bal_des_valets", ""),
-    ("feu_de_paille", "ardoise", ""),
-    ("boite_d_allumettes", "feu_de_paille", ""),
-    ("main_lourde", "consigne", ""),
-    ("main_lourde", "cendrier", ""),
-    ("valet_de_chambre", "bal_des_valets", ""),
-    ("bal_des_valets", "beau_valet", ""),
-    ("refrain", "ardoise", ""),
+    # les paires du 31/10 sous leurs ids actuels (REPLACED) : memes noms, regles changees depuis.
+    # Complice + Bal et Boite + Feu de Paille retirees : la regle actuelle n'y lie plus les deux jokers.
+    ("complice2", "kermesse", ""),  # temoin : Complice2 ne double que les sorts, interaction attendue ~0
+    ("complice2", "addition2", ""),
+    ("feu_de_paille2", "ardoise2", ""),
+    ("main_lourde", "consigne2", ""),
+    ("main_lourde", "cendrier2", ""),
+    ("valet_de_chambre2", "bal_des_valets", ""),
+    ("bal_des_valets", "beau_valet2", ""),
+    ("refrain", "ardoise2", ""),
+    # gain nul une fois seuls (mesure 55dc du 23/12) x ce que leur regle vise
+    ("vieille_habitude2", "chope_vide3", ""),
+    ("vieille_habitude2", "meche_courte2", ""),
+    ("consigne2", "chope_vide3", ""),
+    ("feu_de_paille2", "cendrier2", ""),
+    ("feu_de_paille2", "poche_interieure2", ""),
+    ("valet_de_chambre2", "chope_vide3", ""),
+    ("poche_interieure2", "beau_valet2", ""),
+    ("refrain", "chope_vide3", ""),
+    ("refrain", "coup_de_vent", ""),
+    ("meche_courte2", "ardoise2", ""),
+    ("la_peche2", "chope_vide3", ""),
+    ("la_peche2", "beau_valet2", ""),
+    # moteurs qui marchent, entre eux
+    ("mauvais_perdant2", "complice2", ""),
+    ("cendrier2", "beau_valet2", ""),
 ]
-LATER = {("boite_d_allumettes", "feu_de_paille"): "feu_de_paille"}  # le 2e arrive a la donne suivante
+LATER = {}  # paire -> le joker qui n'arrive qu'a la donne suivante
 SINGLE_TRIES = 6   # moments essayes par joker seul
 PAIR_TRIES = 12    # couples de moments essayes pour la paire
 NATURAL_SHARE = 0.15  # part du temps pour la frequence naturelle
@@ -93,15 +110,14 @@ def _setup(cfg, rng, force_misere):
 
 
 def _hook(sched):
-    """Lance le joker prevu au premier tour legal a partir de son pli ; rien d'autre."""
+    """Lance le joker prevu au premier tour legal a partir de son pli ; la regle du joueur
+    lance le reste (ce qu'un moteur pioche, ce que Refrain / La Peche2 rendent)."""
     def hook(h):
         p = h.player
-        p.force_trick = ""
+        todo = [(jid, turn) for jid, turn in sched if jid not in h.state.cast_ids[P0]]
+        p.ban = {jid for jid, _t in todo}
         cands = p._candidates(h.state, h.rules, h.boss, False)
-        for jid, turn in sched:
-            if h.game.trick_count >= turn and jid in cands:
-                p.force_trick = jid
-                return
+        p.lead = next((jid for jid, turn in todo if h.game.trick_count >= turn and jid in cands), None)
     return hook
 
 
@@ -121,7 +137,7 @@ def _branch(match, hand, keep, pair, boost, policy, spare, more, hook=None):
     if boost:
         s.energy[P0] = max(s.energy[P0], boost)
     pts = list(jm.play_out(h, policy, before_player=hook))
-    cast = [j for j in first if j not in s.joker_hand[P0] or J.base_id(j) == "boite_d_allumettes"]
+    cast = [j for j in first if j in s.cast_ids[P0]]  # un joker rendu (Refrain) reste lance
     s.joker_hand[P0] = [j for j in s.joker_hand[P0] if J.base_id(j) not in pair]
     if more:
         m.deals = list(spare)
@@ -137,8 +153,11 @@ def _branch(match, hand, keep, pair, boost, policy, spare, more, hook=None):
 def _measure_hand(match, hand, pair, boost, policy, spare, more, rng, out):
     a, b = pair
     legal = {a: [], b: []}
+    seen = []
 
     def probe(h):
+        if h.game.trick_count not in seen:
+            seen.append(h.game.trick_count)
         h.player.force_trick = ""
         for jid in h.player._candidates(h.state, h.rules, h.boss, False):
             if jid in legal and h.game.trick_count not in legal[jid]:
@@ -158,9 +177,11 @@ def _measure_hand(match, hand, pair, boost, policy, spare, more, rng, out):
     out["regles_lance_b"] = out.get("regles_lance_b", 0) + len(cb)
     out["regles_lance_ab"] = out.get("regles_lance_ab", 0) + (len(cab) == 2)
     out["donnes"] = out.get("donnes", 0) + 1
-    if not legal[a] or not legal[b]:
+    if not legal[a] and not legal[b]:
         return
-    out["donnes_a_et_b_legaux"] = out.get("donnes_a_et_b_legaux", 0) + 1
+    out["donnes_a_et_b_legaux"] = out.get("donnes_a_et_b_legaux", 0) + bool(legal[a] and legal[b])
+    for jid in pair:  # Refrain, La Peche2 : legal seulement apres l'autre, on essaie tous les plis
+        legal[jid] = legal[jid] or list(seen)
 
     def best_single(jid):
         turns = rng.sample(legal[jid], min(SINGLE_TRIES, len(legal[jid])))
@@ -169,7 +190,7 @@ def _measure_hand(match, hand, pair, boost, policy, spare, more, rng, out):
             v, c = _branch(match, hand, [jid], pair, boost, policy, spare, more, _hook([(jid, t)]))
             if c:
                 vals.append(v)
-        return max(vals) if vals else None
+        return max(vals) if vals else none  # injouable seul : gain 0
 
     combos = [(ta, tb) for ta in legal[a] for tb in legal[b] if ta != tb]
     combos = rng.sample(combos, min(PAIR_TRIES, len(combos)))
@@ -183,8 +204,6 @@ def _measure_hand(match, hand, pair, boost, policy, spare, more, rng, out):
         return
     out["oracle_paire_lancee"] = out.get("oracle_paire_lancee", 0) + 1
     ga, gb = best_single(a), best_single(b)
-    if ga is None or gb is None:
-        return
     gab = max(vals)
     _add(out["oracle_a"], ga - none)
     _add(out["oracle_b"], gb - none)
@@ -288,6 +307,8 @@ def main():
     net.eval()
     w = net_to_numpy(net)
     print("champion iteration", ckpt.get("iter"), "empreinte", J.JOKER_SPEC_HASH, flush=True)
+    stale = sorted({j for a, b, _m in PAIRS for j in (a, b) if j not in J.CATALOG or j in J.REPLACED})
+    assert not stale, "jokers retires du jeu dans PAIRS : %s" % stale
     rows = []
     with Pool(args.workers) as pool:
         for a, b, misere in PAIRS:
