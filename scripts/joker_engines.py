@@ -44,7 +44,7 @@ from scripts.joker_moments import _add, _cell, _merge_cell, _ms, _reseed
 OUT_JSON = "joker_engines.json"
 OUT_MD = "joker_engines_summary.md"
 SEED = 96000000
-TARGETS = ("feu_de_paille2", "ardoise2", "vieille_habitude2", "beau_valet2", "chope_vide3", "mauvais_perdant2")
+TARGETS = ("feu_de_paille3", "ardoise2", "vieille_habitude2", "beau_valet2", "chope_vide3", "mauvais_perdant2")
 INJECT = 2
 BATCH = 40
 UPLOAD_EVERY_S = 900

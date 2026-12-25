@@ -43,7 +43,7 @@ PAIRS = [
     # Complice + Bal et Boite + Feu de Paille retirees : la regle actuelle n'y lie plus les deux jokers.
     ("complice2", "kermesse", ""),  # temoin : Complice2 ne double que les sorts, interaction attendue ~0
     ("complice2", "addition2", ""),
-    ("feu_de_paille2", "ardoise2", ""),
+    ("feu_de_paille3", "ardoise2", ""),
     ("main_lourde", "consigne2", ""),
     ("main_lourde", "cendrier2", ""),
     ("valet_de_chambre2", "bal_des_valets", ""),
@@ -51,20 +51,24 @@ PAIRS = [
     ("refrain", "ardoise2", ""),
     # gain nul une fois seuls (mesure 55dc du 23/12) x ce que leur regle vise
     ("vieille_habitude2", "chope_vide3", ""),
-    ("vieille_habitude2", "meche_courte2", ""),
+    ("vieille_habitude2", "meche_courte3", ""),
     ("consigne2", "chope_vide3", ""),
-    ("feu_de_paille2", "cendrier2", ""),
-    ("feu_de_paille2", "poche_interieure2", ""),
+    ("feu_de_paille3", "cendrier2", ""),
+    ("feu_de_paille3", "poche_interieure3", ""),
     ("valet_de_chambre2", "chope_vide3", ""),
-    ("poche_interieure2", "beau_valet2", ""),
+    ("poche_interieure3", "beau_valet2", ""),
     ("refrain", "chope_vide3", ""),
     ("refrain", "coup_de_vent", ""),
-    ("meche_courte2", "ardoise2", ""),
+    ("meche_courte3", "ardoise2", ""),
     ("la_peche2", "chope_vide3", ""),
     ("la_peche2", "beau_valet2", ""),
     # moteurs qui marchent, entre eux
     ("mauvais_perdant2", "complice2", ""),
     ("cendrier2", "beau_valet2", ""),
+    # recycles du 25/12, avec ce que leur regle vise
+    ("cierge2", "refrain", ""),
+    ("trouble_fete2", "mauvais_perdant2", ""),
+    ("croupier_endormi3", "ardoise2", ""),
 ]
 LATER = {}  # paire -> le joker qui n'arrive qu'a la donne suivante
 SINGLE_TRIES = 6   # moments essayes par joker seul

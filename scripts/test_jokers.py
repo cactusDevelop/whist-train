@@ -367,6 +367,7 @@ def v2_tests():
     oks += dominion_tests()
     oks += balance_55e9_tests()
     oks += balance_3fed_tests()
+    oks += balance_1886_tests()
     return oks
 
 
@@ -534,7 +535,7 @@ def dominion_tests():
 
     new = sorted(J.DOMINION_REPLACED.values())
     oks.append(check("ids : les 12 au catalogue, hors REPLACED ; les anciens dedans",
-                     [all(i in J.CATALOG and i not in J.REPLACED for i in new), all(o in J.REPLACED for o in J.DOMINION_REPLACED)], [True, True]))
+                     [all(i in J.CATALOG and (i not in J.REPLACED or i in J.BALANCE3_REPLACED) for i in new), all(o in J.REPLACED for o in J.DOMINION_REPLACED)], [True, True]))
     oks.append(check("ids : CASTABLE du reseau inchange (7 actions)", J.CASTABLE,
                      ["coup_de_vent", "coup_du_chapeau", "embuscade", "faux_pas", "inversion", "kermesse", "main_lourde"]))
     oks.append(check("regles du joueur simule : les 12", [j for j in new if j not in X.RULES], []))
@@ -947,7 +948,7 @@ def balance_55e9_tests():
     oks.append(check("55e9 : couts Double Valet 2, Lune Noire 1", (J.jcost("double_valet"), J.jcost("lune_noire")), (2, 1)))
     new = sorted(J.BALANCE_REPLACED.values())
     oks.append(check("55e9 : nouveaux au catalogue hors REPLACED, anciens dedans",
-                     [all(i in J.CATALOG and i not in J.REPLACED for i in new), all(o in J.REPLACED for o in J.BALANCE_REPLACED)],
+                     [all(i in J.CATALOG and (i not in J.REPLACED or i in J.BALANCE3_REPLACED) for i in new), all(o in J.REPLACED for o in J.BALANCE_REPLACED)],
                      [True, True]))
     oks.append(check("55e9 : CASTABLE du reseau inchange", J.CASTABLE,
                      ["coup_de_vent", "coup_du_chapeau", "embuscade", "faux_pas", "inversion", "kermesse", "main_lourde"]))
@@ -1025,6 +1026,88 @@ def balance_3fed_tests():
     cast(state, rules, "fumee_de_pipe2")
     J.spend(state, 0, "kermesse", {})
     oks.append(check("fumee2 : un joker qui ne chauffe pas : rien", state.joker_hand[0], []))
+    return oks
+
+
+def balance_1886_tests():
+    """Equilibrage 25/12 (whist-4-it lot-jokers-refonte), contre tests/balance_jokers_runner.gd."""
+    oks = []
+    from agents import joker_expert as X
+    new = list(J.BALANCE3_REPLACED.values())
+    oks.append(check("1886 : couts", [J.CATALOG[j][2] for j in new], [0, 0, 0, 1, 1, 1, 2, 0, 1]))
+    oks.append(check("1886 : anciens remplaces, hors CASTABLE, une regle chacun",
+                     (all(j in J.REPLACED for j in J.BALANCE3_REPLACED), [j for j in new if j in J.CASTABLE],
+                      [j for j in new if j not in X.RULES and j not in X.BID_PRIORITY]), (True, [], [])))
+    # Courant d'Air2
+    state, rules, game = combo_state(["courant_d_air2", "courant_d_air2"])
+    foes = [s for s in range(4) if rules.is_opponent(0, s)]
+    mate = next(s for s in range(1, 4) if s not in foes)
+    rules.play(foes[0], "kermesse")
+    rules.play(foes[1], "embuscade")
+    rules.play(mate, "kermesse")
+    state.draw_pile[0] = ["zero"]
+    oks.append(check("courant d'air2 : le dernier effet adverse", rules.play(0, "courant_d_air2"), {"blown": "embuscade"}))
+    oks.append(check("courant d'air2 : case liberee, le reste en place, rien pioche",
+                     ([rules.cases[s][0] is None for s in (foes[1], foes[0], mate)], state.draw_pile[0]), ([True, False, False], ["zero"])))
+    rules.effects = [e for e in rules.effects if e.owner != foes[0]]
+    rules.play(0, "courant_d_air2")
+    oks.append(check("courant d'air2 : un effet fini est ignore, il pioche", state.joker_hand[0], ["courant_d_air2", "courant_d_air2", "zero"]))
+    # Feu de Paille3
+    state, rules, game = combo_state(["feu_de_paille3"])
+    state.draw_pile[0] = ["miroir", "zero", "chope_vide3", "kermesse"]
+    cast(state, rules, "feu_de_paille3")
+    oks.append(check("feu de paille3 : le prochain sort, le reste ne bouge pas",
+                     (state.energy[0], state.joker_hand[0], state.draw_pile[0], state.discard[0]),
+                     (5, ["kermesse"], ["miroir", "zero"], ["chope_vide3", "feu_de_paille3"])))
+    state, rules, game = combo_state(["feu_de_paille3"])
+    state.draw_pile[0] = ["kermesse"]
+    oks.append(check("feu de paille3 : aucun sort", state.play_error(0, "feu_de_paille3"), "no_spell_pile"))
+    # Poche Interieure3
+    state, rules, game = combo_state(["poche_interieure3"])
+    state.draw_pile[0] = ["zero", "miroir", "embuscade", "kermesse"]
+    cast(state, rules, "poche_interieure3")
+    oks.append(check("poche3 : aucun choix refuse", state.choose(0, []), "picks"))
+    state.choose(0, [1])
+    oks.append(check("poche3 : un en main, les autres jetes", (state.joker_hand[0], state.discard[0], state.draw_pile[0]),
+                     (["embuscade"], ["poche_interieure3", "kermesse", "miroir"], ["zero"])))
+    # par pli
+    state, rules, game = combo_state([])
+    foe = next(s for s in range(4) if rules.is_opponent(0, s))
+    mate = next(s for s in range(1, 4) if not rules.is_opponent(0, s))
+    state.draw_pile[0] = ["zero"] * 9
+    rules.play(0, "meche_courte3")
+    for w in (foe, mate, foe, foe, foe):
+        rules.on_trick_resolved(w, [])
+    oks.append(check("meche courte3 : 3 pioches au plus, pas sur le pli du partenaire", (len(state.joker_hand[0]), state.energy[0]), (3, 3)))
+    state, rules, game = combo_state([])
+    state.draw_pile[0] = ["zero"] * 9
+    rules.play(0, "croupier_endormi3")
+    for w in (foe, 0, foe, foe):
+        rules.on_trick_resolved(w, [])
+    oks.append(check("croupier endormi3 : 2 d'affilee, +2 et 2 jokers", (len(state.joker_hand[0]), state.energy[0]), (2, 5)))
+    state, rules, game = combo_state([])
+    state.draw_pile[0] = ["zero"] * 9
+    rules.play(0, "cierge2")
+    seen = []
+    for _ in range(8):
+        rules.on_trick_resolved(foe, [])
+        seen.append(state.energy[0])
+    oks.append(check("cierge2 : tous les 2 plis, 3 fois", (seen, len(state.joker_hand[0])), ([3, 4, 4, 5, 5, 6, 6, 6], 3)))
+    effect = J.make_effect("trouble_fete2", foe)
+    c = rules.contract
+    owner = next(s for s in range(4) if not J._declares(s, c))
+    oks.append(check("trouble-fete2 : seulement contre un contrat adverse",
+                     [J.make_effect("trouble_fete2", s).pointless(rules) == J._declares(s, c) for s in range(4)], [True] * 4))
+    state.draw_pile[owner] = ["zero"] * 3
+    state.joker_hand[owner], before = [], state.energy[owner]
+    effect = J.make_effect("trouble_fete2", owner)
+    ally = next(s for s in range(4) if s != owner and not rules.is_opponent(owner, s))
+    for w in (owner, ally, next(s for s in range(4) if rules.is_opponent(owner, s)), owner, owner):
+        effect.on_trick_resolved(w, [], rules)
+    oks.append(check("trouble-fete2 : son camp, 3 max, un joker au 3e", (state.energy[owner] - before, state.joker_hand[owner]), (3, ["zero"])))
+    state, rules, game = combo_state([])
+    rules.play(0, "cartes_sur_table2")
+    oks.append(check("cartes sur table2 : +2, main montree", (state.energy[0], rules.contract.get("exposed")), (5, [0])))
     return oks
 
 

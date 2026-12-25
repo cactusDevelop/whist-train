@@ -23,6 +23,13 @@ if [ "${AB_PART:-}" = vs_heur_a ] || [ "${AB_PART:-}" = vs_heur_b ]; then
   gh release upload checkpoint-latest "joker_$AB_PART.json" "joker_$AB_PART.md" --clobber
   exit 0
 fi
+if [ "${AB_PART:-}" = vs_heur_c ] || [ "${AB_PART:-}" = vs_heur_d ]; then
+  # 25/12 (1886, docs/mesures/refonte-1886-20261225.md, critere ecrit avant) : idem, graines neuves 88M (c) / 101M (d)
+  B=88000000; [ "$AB_PART" = vs_heur_d ] && B=101000000
+  python -u scripts/joker_confirm.py checkpoints_jokers/jokers.pt checkpoints_jokers/jokers.pt --minutes "$M" --workers 4 --base "$B" --out "joker_$AB_PART"
+  gh release upload checkpoint-latest "joker_$AB_PART.json" "joker_$AB_PART.md" --clobber
+  exit 0
+fi
 if [ -n "${AB_PART:-}" ]; then
   gh release download checkpoint-latest -p jokers_alt.pt.enc -D /tmp --clobber
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in /tmp/jokers_alt.pt.enc -out /tmp/jokers_alt.pt

@@ -30,14 +30,14 @@ import random
 
 from engine.cards import NUM_PLAYERS, legal_plays, suit_of, rank_of, trick_winner as classic_trick_winner
 
-JOKER_SPEC_HASH = "55dcde61a5b9d188"  # 55dc : le Moine montre 2 cartes (RogueBosses.shown_cards, whist-4-it 3930709, 02/12), affichage humain seul ; 3fed : Fumee de Pipe recyclee (fumee_de_pipe2, BALANCE2_REPLACED, whist-4-it fe40498) ; 55e9 : equilibrage 15/11 -- Double Valet 2 ⚡, Lune Noire 1 ⚡, Beau Valet / Meche Courte / Defausse Discrete recycles (BALANCE_REPLACED, whist-4-it) ; 0e9a : sous Inversion/Traitre, une coupe -> le plus faible atout gagne (whist-4-it 1.2.18) ; f165 : garde defausse vide de La Peche2 (whist-4-it) ; acb9 : La Peche au choix (la_peche2), un joker gratuit relance dans la donne coute 1 (whist-4-it 9f25355) ; 473e : grille revue sur la mesure 22d8 (whist-4-it bbb9a97) ; 22d8 : 2 ⚡ par donne sous dominion (3 hors dominion) ; 8ebd : grille G2 raretes/couts (mesure des moments utiles 515d) ; fc90 : defausse due d'un sort de Feu de Paille2 payee apres lui (bots compris) ; 515d : pas de remelange en cours de donne (dominion) ; ee3a : bot_spares joueur
+JOKER_SPEC_HASH = "1886572762747b88"  # 1886 : equilibrage 25/12, 9 jokers recycles (BALANCE3_REPLACED, whist-4-it lot-jokers-refonte), jamais lances par les bots ; 55dc : le Moine montre 2 cartes (RogueBosses.shown_cards, whist-4-it 3930709, 02/12), affichage humain seul ; 3fed : Fumee de Pipe recyclee (fumee_de_pipe2, BALANCE2_REPLACED, whist-4-it fe40498) ; 55e9 : equilibrage 15/11 -- Double Valet 2 ⚡, Lune Noire 1 ⚡, Beau Valet / Meche Courte / Defausse Discrete recycles (BALANCE_REPLACED, whist-4-it) ; 0e9a : sous Inversion/Traitre, une coupe -> le plus faible atout gagne (whist-4-it 1.2.18) ; f165 : garde defausse vide de La Peche2 (whist-4-it) ; acb9 : La Peche au choix (la_peche2), un joker gratuit relance dans la donne coute 1 (whist-4-it 9f25355) ; 473e : grille revue sur la mesure 22d8 (whist-4-it bbb9a97) ; 22d8 : 2 ⚡ par donne sous dominion (3 hors dominion) ; 8ebd : grille G2 raretes/couts (mesure des moments utiles 515d) ; fc90 : defausse due d'un sort de Feu de Paille2 payee apres lui (bots compris) ; 515d : pas de remelange en cours de donne (dominion) ; ee3a : bot_spares joueur
 # a76f (whist-4-it, 06/11) : 12 jokers recycles « a la Dominion » (DOMINION_REPLACED), choix en attente
 # (MatchState.choices / bot_picks), sort gratuit (cast_free), Complice2 rejoue le sort -> regles changees.
 # Empreintes dont les REGLES sont identiques a JOKER_SPEC_HASH (changement de
 # texte ou de cablage seulement) : un reseau entraine sous l'une d'elles est
 # reexporte tel quel avec JOKER_SPEC_HASH. Une regle qui change -> vider la
 # liste (sauf le hash courant) et reentrainer.
-RULE_EQUIVALENT_HASHES = {JOKER_SPEC_HASH, "3fed1167140e1c96"}  # 55dc (13/12) : 3fed equivalente -- les 2 cartes du Moine ne vont a aucun bot ni a l obs (affichage humain) ; reexport iter 38 seulement si docs/mesures/moine-55dc-equivalent-20261213.md passe ; a76f : regles changees (avant : 8664, 8261)
+RULE_EQUIVALENT_HASHES = {JOKER_SPEC_HASH}  # 1886 : regles changees (9 jokers du joueur) ; 55dc (13/12) : 3fed equivalente -- les 2 cartes du Moine ne vont a aucun bot ni a l obs (affichage humain) ; reexport iter 38 seulement si docs/mesures/moine-55dc-equivalent-20261213.md passe ; a76f : regles changees (avant : 8664, 8261)
 # 8664 (whist-4-it 6b05a37, 03/11) : JokerAI recoit config + RogueMatch.bosses() ; le Moine (2e regle en Mise
 # Doree contre la Baronne) retire pli/aura du masque bot et du combo-bot meme sans priority (avant : seulement
 # via turn_error sous priority). Masque des bots seulement, aucune regle de jeu -> 8261 equivalent, reexport seul.
@@ -247,6 +247,16 @@ CATALOG = {
     "defausse_discrete2": ("sort", "salle", 1, False),
     # 3fed (equilibrage 16/11, whist-4-it fe40498) : aura, chaque joker pose qui chauffe pioche un joker (2 max)
     "fumee_de_pipe2": ("aura", "comptoir", 1, False),
+    # equilibrage 25/12 (whist-4-it CHANTIER-JOKERS-REFONTE-PLAN.md) : les 9 plus faibles de la mesure 3fed
+    "courant_d_air2": ("sort", "comptoir", 0, True),
+    "feu_de_paille3": ("sort", "salle", 0, True),
+    "poche_interieure3": ("sort", "salle", 0, True),
+    "meche_courte3": ("aura", "comptoir", 1, False),
+    "croupier_endormi3": ("piege", "comptoir", 1, False),
+    "trouble_fete2": ("aura", "salle", 1, False),
+    "cierge2": ("aura", "cave", 2, False),
+    "cartes_sur_table2": ("enchere", "comptoir", 0, False),
+    "atout_errant2": ("pli", "salle", 1, False),
 }
 # JokerCatalog.OPPONENT_ONLY : jamais proposes au joueur (chaise_vide, deck simule)
 OPPONENT_ONLY = ("regle_du_moine", "gant_de_la_baronne", "pelle_du_fossoyeur", "sceau_du_grand_maitre", "cavalier_seul")
@@ -271,6 +281,12 @@ REPLACED.update(BALANCE_REPLACED)
 BALANCE2_REPLACED = {"fumee_de_pipe": "fumee_de_pipe2"}
 BALANCE_IDS = BALANCE_IDS | frozenset(BALANCE2_REPLACED.values())
 REPLACED.update(BALANCE2_REPLACED)
+# JokerCatalog.BALANCE3_REPLACED : idem, runs d'avant le 25/12 (RunState.balance3)
+BALANCE3_REPLACED = {"courant_d_air": "courant_d_air2", "feu_de_paille2": "feu_de_paille3", "poche_interieure2": "poche_interieure3",
+                     "meche_courte2": "meche_courte3", "croupier_endormi2": "croupier_endormi3", "trouble_fete": "trouble_fete2",
+                     "cierge": "cierge2", "cartes_sur_table": "cartes_sur_table2", "atout_errant": "atout_errant2"}
+BALANCE_IDS = BALANCE_IDS | frozenset(BALANCE3_REPLACED.values())
+REPLACED.update(BALANCE3_REPLACED)
 ON_TURN_IDS = ("coup_de_vent", "faux_pas")  # JokerDef.ON_TURN_IDS : a son tour de pli, apres avoir vu une coupe
 STARTING_DECK = ["cameleon", "embuscade", "main_lourde"]  # JokerCatalog.STARTING_DECK
 VALET_FAMILY = ("cameleon", "double_valet", "beau_valet", "bal_des_valets", "valet_de_chambre", "valet_de_chambre2", "beau_valet2")  # JokerCatalog.FAMILIES["valets"]
@@ -2156,6 +2172,151 @@ def targets_of(effect, seat, rules):
     return sorted(seats, key=lambda s: (not rules.is_opponent(seat, s), s))
 
 
+# --- equilibrage 25/12 (whist-4-it, CHANTIER-JOKERS-REFONTE-PLAN.md) ---
+
+class CourantDAir2(DeckEngine):
+    """Le dernier effet permanent adverse encore actif s'en va ; sans lui, pioche un joker."""
+    def _blown(self, rules):
+        for e in reversed(rules.effects):
+            if not e.spent and any(x is e for x in rules.cases[e.owner]) and rules.is_opponent(self.owner, e.owner):
+                return e
+        return None
+
+    def pointless(self, rules):
+        return self._blown(rules) is None and not self._can_draw(rules)
+
+    def pointless_reason(self):
+        return "pile"
+
+    def on_play(self, rules, target=-1):
+        e = self._blown(rules)
+        if e is not None:
+            case = next(i for i, x in enumerate(rules.cases[e.owner]) if x is e)
+            return {"blown": rules.state.blow(e.owner, case)}
+        if not self._can_draw(rules):
+            return {"error": "pile"}
+        rules.state.draw_jokers(self.owner, 1)
+        return {}
+
+
+class FeuDePaille3(DeckEngine):
+    """Le prochain sort jouable de la pioche, lance pour rien ; les autres y restent."""
+    def _castable(self, jid, rules):
+        if jtype(jid) != "sort" or base_id(jid) == base_id(self.id) or rules.blocked(jid, self.owner):
+            return False
+        effect = make_effect(jid, self.owner)
+        return not effect.pointless(rules) and (not effect.needs_target() or bool(targets_of(effect, self.owner, rules)))
+
+    def pointless(self, rules):
+        return not any(self._castable(j, rules) for j in rules.state.draw_pile[self.owner])
+
+    def pointless_reason(self):
+        return "no_spell_pile"
+
+    def on_play(self, rules, target=-1):
+        st = rules.state
+        if st.choices[self.owner]:  # double par Complice : le choix du premier sort est encore ouvert
+            return {"error": "choice"}
+        pile = st.draw_pile[self.owner]
+        for i in range(len(pile) - 1, -1, -1):
+            jid = pile[i]
+            if not self._castable(jid, rules):
+                continue
+            effect = make_effect(jid, self.owner)
+            targets = targets_of(effect, self.owner, rules) if effect.needs_target() else [-1]
+            st.discard[self.owner].append(pile.pop(i))
+            if effect.needs_target() and self.owner in st.players:
+                st.offer_choice(self.owner, {"kind": "target", "joker": jid, "options": targets, "min": 1, "max": 1,
+                                             "target_kind": effect.target_kind()})
+                return {"revealed": jid}
+            cast = st.cast_free(self.owner, jid, targets[0], False)
+            return {"revealed": jid, "cast": cast, "discard": cast.get("discard", 0)}
+        return {"error": "no_spell_pile"}
+
+
+class PocheInterieure3(DeckEngine):
+    """Les 3 prochains de la pioche : un en main, les autres jetes."""
+    LOOK = 3
+
+    def pointless(self, rules):
+        return not rules.state.draw_pile[self.owner]
+
+    def pointless_reason(self):
+        return "pile"
+
+    def on_play(self, rules, target=-1):
+        pile = rules.state.draw_pile[self.owner]
+        if not pile:
+            return {"error": "pile"}
+        if rules.state.choices[self.owner]:
+            return {"error": "choice"}
+        top = pile[-min(self.LOOK, len(pile)):][::-1]
+        rules.state.offer_choice(self.owner, {"kind": "poche_une", "joker": self.id, "options": top, "min": 1, "max": 1})
+        return {}
+
+
+class MecheCourte3(Aura):
+    MAX = 3
+
+    def __init__(self, jid, owner):
+        super().__init__(jid, owner)
+        self.drawn = 0
+
+    def on_trick_resolved(self, winner, plays, rules):
+        if self.drawn >= self.MAX or rules.state is None or not rules.is_opponent(self.owner, winner):
+            return
+        self.drawn += 1
+        rules.state.draw_jokers(self.owner, 1)
+
+
+class CroupierEndormi3(CroupierEndormi):
+    STREAK = 2
+    ENERGY = 2
+
+    def on_trick_resolved(self, winner, plays, rules):
+        self.lost = self.lost + 1 if winner != self.owner else 0
+        if self.lost >= self.STREAK:
+            rules.state.gain_energy(self.owner, self.ENERGY)
+            rules.state.draw_jokers(self.owner, self.DRAWS)
+            self.spent = True
+
+
+class TroubleFete2(TroubleFete):
+    def pointless(self, rules):
+        return not rules.contract or _declares(self.owner, rules.contract)
+
+    def on_trick_resolved(self, winner, plays, rules):
+        if self.gained >= self.MAX or rules.is_opponent(self.owner, winner):
+            return
+        self.gained += 1
+        rules.state.gain_energy(self.owner, 1)
+        if self.gained == self.MAX:
+            rules.state.draw_jokers(self.owner, 1)
+
+
+class Cierge2(Aura):
+    EVERY = 2
+    TIMES = 3
+
+    def __init__(self, jid, owner):
+        super().__init__(jid, owner)
+        self.seen = 0
+
+    def on_trick_resolved(self, winner, plays, rules):
+        if self.seen >= self.EVERY * self.TIMES or len(rules.trick_winners) >= rules.hand_tricks():
+            return
+        self.seen += 1
+        if self.seen % self.EVERY == 0:
+            rules.state.gain_energy(self.owner, 1)
+            rules.state.draw_jokers(self.owner, 1)
+
+
+class CartesSurTable2(CartesSurTable):
+    def on_play(self, rules, target=-1):
+        rules.state.gain_energy(self.owner, 1)
+        return super().on_play(rules, target)
+
+
 EFFECTS = {
     "cameleon": Cameleon, "zero": Zero, "traitre": Traitor, "coup_de_vent": CoupDeVent,
     "main_lourde": MainLourde, "embuscade": Embuscade, "kermesse": Kermesse, "coup_d_oeil": CoupDOeil,
@@ -2195,6 +2356,9 @@ EFFECTS = {
     "la_peche2": LaPeche2,
     "beau_valet2": BeauValet2, "meche_courte2": MecheCourte2, "defausse_discrete2": DefausseDiscrete2,
     "fumee_de_pipe2": FumeeDePipe2,
+    "courant_d_air2": CourantDAir2, "feu_de_paille3": FeuDePaille3, "poche_interieure3": PocheInterieure3,
+    "meche_courte3": MecheCourte3, "croupier_endormi3": CroupierEndormi3, "trouble_fete2": TroubleFete2,
+    "cierge2": Cierge2, "cartes_sur_table2": CartesSurTable2, "atout_errant2": AtoutErrant,
 }
 assert set(EFFECTS) == set(CATALOG)
 
@@ -2522,6 +2686,14 @@ class MatchState:
         if jtype(jid) == "passif" and self.rules is not None and self.arms_on_draw(seat) and self.rules.free_case(seat) >= 0:
             self.rules.play(seat, jid)
 
+    def blow(self, victim, case):
+        """Courant d'Air2 : le joker de la case `case` de `victim` s'en va ; un passif quitte aussi sa main."""
+        jid = self.rules.clear_case(victim, case)
+        if self.arms_on_draw(victim) and jtype(jid) == "passif" and jid in self.joker_hand[victim]:
+            self.joker_hand[victim].remove(jid)
+            self.discard[victim].append(jid)
+        return jid
+
     RECYCLE_COST = 1
 
     def recycle_error(self, jid, seat=PLAYER):
@@ -2615,7 +2787,7 @@ class MatchState:
             return [i for i in range(len(options)) if self.bot_spares(seat, options[i])]
         if kind == "poche":
             return [i for i in range(len(options)) if not self.bot_spares(seat, options[i])]
-        if kind in ("cendrier", "la_peche"):
+        if kind in ("cendrier", "la_peche", "poche_une"):
             best = 0
             for i in range(len(options)):
                 better = jcost(options[i]) > jcost(options[best])
@@ -2669,6 +2841,13 @@ class MatchState:
             if jid in d:
                 del d[len(d) - 1 - d[::-1].index(jid)]
                 self.joker_hand[seat].append(jid)
+        elif kind == "poche_une":
+            pile = self.draw_pile[seat]
+            for jid in options:
+                if jid in pile:
+                    del pile[len(pile) - 1 - pile[::-1].index(jid)]
+            self.discard[seat].extend(options[i] for i in range(len(options)) if i != at[0])
+            self._take(seat, options[at[0]])
         elif kind == "poche":
             pile = self.draw_pile[seat]
             found = []

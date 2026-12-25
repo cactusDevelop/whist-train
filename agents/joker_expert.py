@@ -43,21 +43,22 @@ PLAYER_PRIORITY = [
     # remises et energie d'abord, sorts / pieges / auras decisifs, cartes de pli, le reste, les points de fin de tour
     # a76f : moteur Dominion en tete -- energie (Village/Marche), puis le doubleur avant le sort qu'il double,
     # les pioches, enfin ce qui trie la pioche (n'agit que sur les pioches suivantes)
-    "chope_vide3", "addition2", "complice2", "ardoise2", "tournee_generale2", "valet_de_chambre2", "cendrier2",
-    "feu_de_paille2", "consigne2", "vieille_habitude2", "mauvais_perdant2", "poche_interieure2", "la_peche2", "beau_valet2", "fumee_de_pipe2",
+    # 25/12 : Complice2 en tete, sa regle ne dit oui que si un sort utile reste payable apres lui (L'Addition, Chope Vide)
+    "complice2", "chope_vide3", "addition2", "ardoise2", "tournee_generale2", "valet_de_chambre2", "cendrier2",
+    "feu_de_paille3", "courant_d_air2", "poche_interieure3", "feu_de_paille2", "consigne2", "vieille_habitude2", "mauvais_perdant2", "poche_interieure2", "la_peche2", "beau_valet2", "fumee_de_pipe2",
     "complice", "valet_de_chambre", "ardoise", "verre_de_trop", "refrain",
     "main_de_fer", "horloge_arretee", "valet_borgne", "inversion", "brouillard_de_la_senne", "remonte_pli", "la_peche", "pli_refile2",
     "coup_de_vent",
     "manche_truquee", "gueule_de_bois", "dette_de_jeu", "lune_noire", "bal_des_valets", "beau_valet", "coup_du_chapeau", "kermesse",
     "treizieme_carte", "coeur_de_zinneke2", "silence_du_cercle", "embuscade", "collet", "fausse_piste", "faux_pas",
-    "croupier_endormi2", "contre_espionnage", "fumee_de_pipe", "tournee_generale", "echange_de_manche",
+    "cierge2", "meche_courte3", "trouble_fete2", "croupier_endormi3", "croupier_endormi2", "contre_espionnage", "fumee_de_pipe", "tournee_generale", "echange_de_manche",
     "defausse_discrete", "la_tournee2", "cadeau_empoisonne2", "meche_courte", "meche_courte2", "defausse_discrete2",
     "faux_depart2",
-    "borgne", "double_valet", "cameleon", "atout_errant", "traitre", "zero", "miroir",
+    "borgne", "double_valet", "cameleon", "atout_errant", "atout_errant2", "traitre", "zero", "miroir",
     "courant_d_air", "main_lourde", "pourboire", "regard_furtif", "livre_de_comptes",
     "trouble_fete", "cierge", "addition", "pot_commun", "feu_de_paille",
 ]
-BID_PRIORITY = ["pot_de_vin", "rachat", "bluff", "cartes_sur_table", "coup_d_oeil"]
+BID_PRIORITY = ["pot_de_vin", "rachat", "bluff", "cartes_sur_table2", "cartes_sur_table", "coup_d_oeil"]
 
 
 # --- vue ---------------------------------------------------------------------
@@ -662,6 +663,8 @@ def _refrain(v):
     spell = v["last_spell"]
     if not spell or J.jsuspicion(spell) > 0 or J.base_id(spell) == "complice2":  # pas de boucle Refrain <-> Complice2
         return NO, "pas_de_sort_ou_suspect"
+    if J.base_id(spell) == "coup_de_vent":  # gratuit et en main d'avance : il attend la prochaine coupe adverse
+        return (YES, "garde_un_coup_de_vent") if v["remaining"] >= 3 and not v["misere"] else (NO, "relance_inutile")
     return (YES, "relance_utile") if rule(v, spell)[0] in (YES, OPEN_YES) else (NO, "relance_inutile")
 
 
@@ -775,6 +778,39 @@ def _vieille_habitude2(v):
 
 def _mauvais_perdant2(v):
     return (YES, "vide_les_mains_adverses") if v["enemy_jokers"] >= 2 and v["remaining"] >= 3 else (NO, "peu_a_gagner")
+
+
+def _poche_interieure3(v):
+    return (YES, "choisit_sa_pioche") if v["remaining"] >= 2 else (NO, "trop_tard")
+
+
+def _courant_d_air2(v):
+    return (YES, "souffle_ou_pioche") if v["remaining"] >= 2 else (NO, "trop_tard")
+
+
+def _meche_courte3(v):
+    if owned(v, "meche_courte3"):
+        return NO, "deja_arme"
+    return (YES, "plis_perdus_piochent") if v["remaining"] >= 5 else (NO, "tard")
+
+
+def _croupier_endormi3(v):
+    if owned(v, "croupier_endormi3") or v["remaining"] < 4:
+        return NO, "tard_ou_arme"
+    return (YES, "je_vais_perdre_des_plis") if v["misere_declarer"] or honours(v) <= 3 else (NO, "main_forte")
+
+
+def _trouble_fete2(v):
+    # pointless() a filtre : contrat adverse ; les plis du partenaire de defense comptent
+    if owned(v, "trouble_fete2"):
+        return NO, "deja_arme"
+    return (YES, "plis_a_venir") if v["remaining"] >= 5 else (NO, "trop_peu_de_plis")
+
+
+def _cierge2(v):
+    if owned(v, "cierge2"):
+        return NO, "deja_arme"
+    return (YES, "plis_a_venir") if v["remaining"] >= 7 else (NO, "tard")
 
 
 def _poche_interieure2(v):
@@ -934,6 +970,9 @@ RULES = {
     "pli_refile2": _pli_refile2, "faux_depart2": _faux_depart2, "la_tournee2": _la_tournee2,
     "cadeau_empoisonne2": _cadeau_empoisonne2, "coeur_de_zinneke2": _coeur_de_zinneke2,
     "croupier_endormi2": _croupier_endormi2,
+    "courant_d_air2": _courant_d_air2, "feu_de_paille3": _feu_de_paille2, "poche_interieure3": _poche_interieure3,
+    "meche_courte3": _meche_courte3, "croupier_endormi3": _croupier_endormi3, "trouble_fete2": _trouble_fete2,
+    "cierge2": _cierge2, "atout_errant2": _atout_errant,
     "beau_valet": _valets_aura("beau_valet"), "bal_des_valets": _valets_aura("bal_des_valets"),
     "valet_de_chambre": _valet_de_chambre, "feu_de_paille": _feu_de_paille, "ardoise": _ardoise,
     "addition": _addition, "complice": _complice, "verre_de_trop": _verre_de_trop, "refrain": _refrain,
@@ -1086,7 +1125,7 @@ def bid_rule(bv, jid):
         return YES, "rachat:pli_de_plus"
     if b == "bluff":
         return (YES, "bluff:je_vais_declarer") if strong else (NO, "bluff:je_ne_declarerai_pas")
-    if b == "cartes_sur_table":
+    if b in ("cartes_sur_table", "cartes_sur_table2"):
         need = sum(J.jcost(j) for j in bv["joker_hand"] if J.jtype(j) != "enchere")
         return (YES, "cartes_sur_table:energie_utile") if need > bv["energy"] else (NO, "cartes_sur_table:energie_suffit")
     return NO, b + ":information_seulement"
