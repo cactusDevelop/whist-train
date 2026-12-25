@@ -1408,6 +1408,10 @@ def combo_tests():
             m.finish(hand)
             for j in hand.state.cast_ids[0]:
                 casts[J.base_id(j)] = casts.get(J.base_id(j), 0) + 1
+    rng = random.Random(101041615)  # Faux Depart joue hors fenetre : la carte partait du mauvais siege
+    hand = jm.Match(jm.random_config(rng), rng.randrange(1 << 30)).next_hand()
+    jm.play_out(hand, J.never_action)
+    oks.append(check("faux depart hors fenetre : la donne va au bout", hand.game.done, True))
     print("lances par le joueur simule :", sorted(casts.items()))
     oks.append(check("matchs sous fenetre : le joueur lance", sum(casts.values()) > 0, True))
     # Joueur simule : une regle par joker lancable

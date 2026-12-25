@@ -440,6 +440,8 @@ def play_out(hand, policy, first_action=None, on_decision=None, before_player=No
                 continue  # carte de joker posee dans le pli a la place d'une carte
             if rules.priority_seat() >= 0:
                 continue
+        if g.turn != seat:
+            continue  # Faux Depart joue hors fenetre : l'entame a change de siege
         card = expert_bot.choose_card(g, seat, rules_seen(hand, seat))
         if not discarding:
             card = _rules_card(hand, seat, card)
