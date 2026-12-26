@@ -50,13 +50,13 @@ PLAYER_PRIORITY = [
     "main_de_fer", "horloge_arretee", "valet_borgne", "inversion", "brouillard_de_la_senne", "remonte_pli", "la_peche", "pli_refile2",
     "coup_de_vent",
     "manche_truquee", "gueule_de_bois", "dette_de_jeu", "lune_noire", "bal_des_valets", "beau_valet", "coup_du_chapeau", "kermesse",
-    "treizieme_carte", "coeur_de_zinneke2", "silence_du_cercle", "embuscade", "collet", "fausse_piste", "faux_pas",
-    "cierge2", "meche_courte3", "trouble_fete2", "croupier_endormi3", "croupier_endormi2", "contre_espionnage", "fumee_de_pipe", "tournee_generale", "echange_de_manche",
+    "treizieme_carte", "carte_maitresse", "coeur_de_zinneke3", "coeur_de_zinneke2", "silence_du_cercle", "embuscade", "collet", "fausse_piste", "faux_pas",
+    "cierge2", "meche_courte3", "trouble_fete2", "croupier_endormi3", "croupier_endormi2", "contre_espionnage2", "contre_espionnage", "fumee_de_pipe", "tournee_generale", "echange_de_manche",
     "defausse_discrete", "la_tournee2", "cadeau_empoisonne2", "meche_courte", "meche_courte2", "defausse_discrete2",
     "faux_depart2",
     "borgne", "double_valet", "cameleon", "atout_errant", "atout_errant2", "traitre", "zero", "miroir",
     "courant_d_air", "main_lourde", "pourboire", "regard_furtif", "livre_de_comptes",
-    "trouble_fete", "cierge", "addition", "pot_commun", "feu_de_paille",
+    "trouble_fete", "cierge", "addition", "pot_commun", "feu_de_paille", "croupier_endormi4",
 ]
 BID_PRIORITY = ["pot_de_vin", "rachat", "bluff", "cartes_sur_table2", "cartes_sur_table", "coup_d_oeil"]
 
@@ -77,6 +77,15 @@ def declarer_side(c):
     if c.get("partner") is not None and c.get("partner", -1) >= 0:
         side.add(c["partner"])
     return side
+
+
+def masters(hand, me):
+    """Mes cartes hors atout, As exclu, les plus fortes restantes de leur couleur d'apres les cartes deja
+    tombees et ma main (rien de cache)."""
+    g = hand.game
+    seen = {c for i, c in enumerate(g.play_order) if i not in hand.joker_play_idx} | set(g.hands[me])
+    return [c for c in g.hands[me] if suit_of(c) != g.trump_suit and rank_of(c) != ACE
+            and all(h in seen for h in range(c + 1, suit_of(c) * 13 + ACE + 1))]
 
 
 def view(hand, me):
@@ -100,7 +109,7 @@ def view(hand, me):
         "discard_top": state.discard[me][-1] if state.discard[me] else "",
         "discard_wanted": [j for j in state.discard[me] if not state.bot_spares(me, j)],
         "tricks_won": list(g.tricks_won), "declarer_tricks": sum(g.tricks_won[s] for s in side),
-        "my_tricks": g.tricks_won[me],
+        "my_tricks": g.tricks_won[me], "masters": masters(hand, me),
         "opponents": [s for s in range(NUM_PLAYERS) if rules.is_opponent(me, s)],
         "friends": [s for s in range(NUM_PLAYERS) if s != me and not rules.is_opponent(me, s)],
         "side": sorted(side),
@@ -534,6 +543,24 @@ def _coeur_de_zinneke2(v):
     return (YES, "gains_hors_atout") if good >= 2 else (NO, "peu_de_gains_hors_atout")
 
 
+def _coeur_de_zinneke3(v):
+    if v["misere"] or v["remaining"] < 5 or owned(v, "coeur_de_zinneke3"):
+        return NO, "misere_tard_ou_arme"
+    small = _count(v, lambda x: suit_of(x) != v["trump"] and rank_of(x) <= J.CoeurDeZinneke3.HIGHEST)
+    return (YES, "petites_hors_atout") if small >= 4 else (NO, "peu_de_petites")
+
+
+def _carte_maitresse(v):
+    if not v["leads"] or v["misere"] or owned(v, "manche_truquee"):  # Manche Truquee prend deja le pli
+        return NO, "pas_a_l_entame"
+    return (YES, "entame_une_maitresse") if v["masters"] else (NO, "pas_de_maitresse")
+
+
+def _croupier_endormi4(v):
+    # sert la donne suivante : l'energie qui reste en fin de donne
+    return (YES, "coupe_la_prochaine") if v["remaining"] <= 5 else (NO, "garde_l_energie")
+
+
 def _manche_truquee(v):
     # 177e : lancee avant le pli, ma carte le prend quoi qu'il arrive et il compte double
     if not want_trick(v) or contract_made(v) or hopeless_declarer(v):
@@ -838,6 +865,12 @@ def _contre_espionnage(v):
     return (YES, "soupcon_haut") if v["suspicion"] >= 6 else (NO, "soupcon_bas")
 
 
+def _contre_espionnage2(v):
+    if owned(v, "contre_espionnage2") or not v["eye"]:
+        return NO, "inutile"
+    return (YES, "soupcon_haut") if v["suspicion"] >= 6 else (NO, "soupcon_bas")
+
+
 def _croupier_endormi(v):
     if owned(v, "croupier_endormi") or v["remaining"] < 5:
         return NO, "tard_ou_arme"
@@ -973,6 +1006,8 @@ RULES = {
     "courant_d_air2": _courant_d_air2, "feu_de_paille3": _feu_de_paille2, "poche_interieure3": _poche_interieure3,
     "meche_courte3": _meche_courte3, "croupier_endormi3": _croupier_endormi3, "trouble_fete2": _trouble_fete2,
     "cierge2": _cierge2, "atout_errant2": _atout_errant,
+    "contre_espionnage2": _contre_espionnage2, "coeur_de_zinneke3": _coeur_de_zinneke3,
+    "croupier_endormi4": _croupier_endormi4, "carte_maitresse": _carte_maitresse,
     "beau_valet": _valets_aura("beau_valet"), "bal_des_valets": _valets_aura("bal_des_valets"),
     "valet_de_chambre": _valet_de_chambre, "feu_de_paille": _feu_de_paille, "ardoise": _ardoise,
     "addition": _addition, "complice": _complice, "verre_de_trop": _verre_de_trop, "refrain": _refrain,
@@ -1070,7 +1105,7 @@ def eye_risk(state, jid):
     if J.jsuspicion(jid) == 0:
         return False
     rules = state.rules
-    if rules is not None and (rules.hides_suspicion(J.PLAYER) or rules.absorbs_sanction()):
+    if rules is not None and (rules.hides_suspicion(J.PLAYER) or rules.sanction_shield(J.PLAYER) is not None):
         return False
     return state.suspicion + J.jsuspicion(jid) >= state.eye_threshold
 

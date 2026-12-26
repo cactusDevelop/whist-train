@@ -68,7 +68,6 @@ PAIRS = [
     # recycles du 25/12, avec ce que leur regle vise
     ("cierge2", "refrain", ""),
     ("trouble_fete2", "mauvais_perdant2", ""),
-    ("croupier_endormi3", "ardoise2", ""),
 ]
 LATER = {}  # paire -> le joker qui n'arrive qu'a la donne suivante
 SINGLE_TRIES = 6   # moments essayes par joker seul

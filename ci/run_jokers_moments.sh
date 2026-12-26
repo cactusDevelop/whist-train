@@ -30,6 +30,26 @@ if [ "${AB_PART:-}" = vs_heur_c ] || [ "${AB_PART:-}" = vs_heur_d ]; then
   gh release upload checkpoint-latest "joker_$AB_PART.json" "joker_$AB_PART.md" --clobber
   exit 0
 fi
+# 26/12 (b0f7) : l'etat jokers porte l'iteration -1 = copie de l'iter 38 (demarrage a chaud du 25/12).
+# Ces mesures ne valent que pour les poids de l'iter 38 exportee : refus si l'empreinte des poids differe.
+if [ "${AB_PART:-}" = vs_heur_e ] || [ "${AB_PART:-}" = vs_heur_f ] || [ -z "${AB_PART:-}" ]; then
+  python - <<'PY'
+import hashlib, torch
+c = torch.load("checkpoints_jokers/jokers.pt", map_location="cpu", weights_only=False)
+h = hashlib.sha256(b"".join(c["net"][k].numpy().tobytes() for k in sorted(c["net"]))).hexdigest()
+print("jokers.pt : iter", c.get("iter"), "poids", h, flush=True)
+if h != "1221f1a550db7ebf92c02bd4a9ddedae050d072587b6fbc2fe83552d1c03d277":
+    raise SystemExit("REFUS : ce ne sont pas les poids de l'iter 38 exportee")
+print("POIDS_ITER38_OK", flush=True)
+PY
+fi
+if [ "${AB_PART:-}" = vs_heur_e ] || [ "${AB_PART:-}" = vs_heur_f ]; then
+  # 26/12 (b0f7, docs/mesures/skill-cc0e-20261226.md, critere ecrit avant) : graines neuves 112M (e) / 124M (f)
+  B=112000000; [ "$AB_PART" = vs_heur_f ] && B=124000000
+  python -u scripts/joker_confirm.py checkpoints_jokers/jokers.pt checkpoints_jokers/jokers.pt --minutes "$M" --workers 4 --base "$B" --out "joker_$AB_PART"
+  gh release upload checkpoint-latest "joker_$AB_PART.json" "joker_$AB_PART.md" --clobber
+  exit 0
+fi
 if [ -n "${AB_PART:-}" ]; then
   gh release download checkpoint-latest -p jokers_alt.pt.enc -D /tmp --clobber
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in /tmp/jokers_alt.pt.enc -out /tmp/jokers_alt.pt

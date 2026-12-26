@@ -30,14 +30,14 @@ import random
 
 from engine.cards import NUM_PLAYERS, legal_plays, suit_of, rank_of, trick_winner as classic_trick_winner
 
-JOKER_SPEC_HASH = "1886572762747b88"  # 1886 : equilibrage 25/12, 9 jokers recycles (BALANCE3_REPLACED, whist-4-it lot-jokers-refonte), jamais lances par les bots ; 55dc : le Moine montre 2 cartes (RogueBosses.shown_cards, whist-4-it 3930709, 02/12), affichage humain seul ; 3fed : Fumee de Pipe recyclee (fumee_de_pipe2, BALANCE2_REPLACED, whist-4-it fe40498) ; 55e9 : equilibrage 15/11 -- Double Valet 2 ⚡, Lune Noire 1 ⚡, Beau Valet / Meche Courte / Defausse Discrete recycles (BALANCE_REPLACED, whist-4-it) ; 0e9a : sous Inversion/Traitre, une coupe -> le plus faible atout gagne (whist-4-it 1.2.18) ; f165 : garde defausse vide de La Peche2 (whist-4-it) ; acb9 : La Peche au choix (la_peche2), un joker gratuit relance dans la donne coute 1 (whist-4-it 9f25355) ; 473e : grille revue sur la mesure 22d8 (whist-4-it bbb9a97) ; 22d8 : 2 ⚡ par donne sous dominion (3 hors dominion) ; 8ebd : grille G2 raretes/couts (mesure des moments utiles 515d) ; fc90 : defausse due d'un sort de Feu de Paille2 payee apres lui (bots compris) ; 515d : pas de remelange en cours de donne (dominion) ; ee3a : bot_spares joueur
+JOKER_SPEC_HASH = "b0f75d400ca6b7ee"  # b0f7 : le bouclier de La Carte Maitresse garde la carte de son proprietaire, meme sous Manche Truquee (whist-4-it 9dd03dfb) ; cc0e : lot 2 du jeu de skill 26/12, 3 recycles (BALANCE4_REPLACED) + carte_maitresse (whist-4-it 80b78faa), jamais lances par les bots ; 1886 : equilibrage 25/12, 9 jokers recycles (BALANCE3_REPLACED, whist-4-it lot-jokers-refonte), jamais lances par les bots ; 55dc : le Moine montre 2 cartes (RogueBosses.shown_cards, whist-4-it 3930709, 02/12), affichage humain seul ; 3fed : Fumee de Pipe recyclee (fumee_de_pipe2, BALANCE2_REPLACED, whist-4-it fe40498) ; 55e9 : equilibrage 15/11 -- Double Valet 2 ⚡, Lune Noire 1 ⚡, Beau Valet / Meche Courte / Defausse Discrete recycles (BALANCE_REPLACED, whist-4-it) ; 0e9a : sous Inversion/Traitre, une coupe -> le plus faible atout gagne (whist-4-it 1.2.18) ; f165 : garde defausse vide de La Peche2 (whist-4-it) ; acb9 : La Peche au choix (la_peche2), un joker gratuit relance dans la donne coute 1 (whist-4-it 9f25355) ; 473e : grille revue sur la mesure 22d8 (whist-4-it bbb9a97) ; 22d8 : 2 ⚡ par donne sous dominion (3 hors dominion) ; 8ebd : grille G2 raretes/couts (mesure des moments utiles 515d) ; fc90 : defausse due d'un sort de Feu de Paille2 payee apres lui (bots compris) ; 515d : pas de remelange en cours de donne (dominion) ; ee3a : bot_spares joueur
 # a76f (whist-4-it, 06/11) : 12 jokers recycles « a la Dominion » (DOMINION_REPLACED), choix en attente
 # (MatchState.choices / bot_picks), sort gratuit (cast_free), Complice2 rejoue le sort -> regles changees.
 # Empreintes dont les REGLES sont identiques a JOKER_SPEC_HASH (changement de
 # texte ou de cablage seulement) : un reseau entraine sous l'une d'elles est
 # reexporte tel quel avec JOKER_SPEC_HASH. Une regle qui change -> vider la
 # liste (sauf le hash courant) et reentrainer.
-RULE_EQUIVALENT_HASHES = {JOKER_SPEC_HASH}  # 1886 : regles changees (9 jokers du joueur) ; 55dc (13/12) : 3fed equivalente -- les 2 cartes du Moine ne vont a aucun bot ni a l obs (affichage humain) ; reexport iter 38 seulement si docs/mesures/moine-55dc-equivalent-20261213.md passe ; a76f : regles changees (avant : 8664, 8261)
+RULE_EQUIVALENT_HASHES = {JOKER_SPEC_HASH}  # cc0e, b0f7 : regles changees (4 jokers du joueur) ; 1886 : regles changees (9 jokers du joueur) ; 55dc (13/12) : 3fed equivalente -- les 2 cartes du Moine ne vont a aucun bot ni a l obs (affichage humain) ; reexport iter 38 seulement si docs/mesures/moine-55dc-equivalent-20261213.md passe ; a76f : regles changees (avant : 8664, 8261)
 # 8664 (whist-4-it 6b05a37, 03/11) : JokerAI recoit config + RogueMatch.bosses() ; le Moine (2e regle en Mise
 # Doree contre la Baronne) retire pli/aura du masque bot et du combo-bot meme sans priority (avant : seulement
 # via turn_error sous priority). Masque des bots seulement, aucune regle de jeu -> 8261 equivalent, reexport seul.
@@ -75,7 +75,7 @@ RULE_EQUIVALENT_HASHES = {JOKER_SPEC_HASH}  # 1886 : regles changees (9 jokers d
 # une autre carte legale ; aucun joker, cout ni observation ne change -> regles = 07ac.
 # Exportable sans equivalence de regles : champion du gate cloud MESURE sous les regles courantes
 # (run 40100438746, 07ac : iter 93 champion_vs_heuristic +26..+41, aucune iteration acceptee devant lui).
-MEASURED_CHAMPION_HASHES = {"1f49fc6fb6a25cae", "473e418c736d5419"}  # 3fed (16/11, demande whist-4-it) : idem, champion 473e iter 56 reexporte (fumee_de_pipe2 hors CASTABLE, obs inchangee) ; 55e9 (15/11, demande whist-4-it) : champion 473e iter 56 reexporte sans reentrainement (CASTABLE/obs inchanges) ; 0e9a (nuit 09/11 : 0/24 acceptee) + acb9 : champion 473e (iter 56) reexporte sans reentrainement
+MEASURED_CHAMPION_HASHES = {"1f49fc6fb6a25cae", "473e418c736d5419", "3fed1167140e1c96"}  # cc0e puis b0f7 (26/12) : iter 38 reexporte tel quel (CASTABLE et obs inchanges), PAS encore mesure sous b0f7, docs/mesures/skill-cc0e-20261226.md ; 1886 (25/12) : iter 38 (3fed) reexporte, docs/mesures/refonte-1886-20261225.md ; 3fed (16/11, demande whist-4-it) : idem, champion 473e iter 56 reexporte (fumee_de_pipe2 hors CASTABLE, obs inchangee) ; 55e9 (15/11, demande whist-4-it) : champion 473e iter 56 reexporte sans reentrainement (CASTABLE/obs inchanges) ; 0e9a (nuit 09/11 : 0/24 acceptee) + acb9 : champion 473e (iter 56) reexporte sans reentrainement
 # (demande whist-4-it 9f25355, reentrainement acb9 a decider) ; e1f4 : champion 1f49 (iter 93) mesure sous 8f41 (run 40783453624,
 # 19 portes, champion_vs_heuristic +12.9..+23.7, se ~3.4) ; 8f41 -> e1f4 ne change que la garde de Courant d'Air
 # 65a7 : regles changees, le champion 6c54 doit repasser la porte
@@ -257,6 +257,11 @@ CATALOG = {
     "cierge2": ("aura", "cave", 2, False),
     "cartes_sur_table2": ("enchere", "comptoir", 0, False),
     "atout_errant2": ("pli", "salle", 1, False),
+    # lot 2 du jeu de skill 26/12 (whist-4-it 80b78faa, CHANTIER-JOKERS-SKILL-PLAN.md) ; carte_maitresse est nouvelle
+    "contre_espionnage2": ("piege", "comptoir", 1, False),
+    "coeur_de_zinneke3": ("aura", "comptoir", 0, False),
+    "croupier_endormi4": ("sort", "comptoir", 1, False),
+    "carte_maitresse": ("sort", "salle", 0, False),
 }
 # JokerCatalog.OPPONENT_ONLY : jamais proposes au joueur (chaise_vide, deck simule)
 OPPONENT_ONLY = ("regle_du_moine", "gant_de_la_baronne", "pelle_du_fossoyeur", "sceau_du_grand_maitre", "cavalier_seul")
@@ -287,6 +292,10 @@ BALANCE3_REPLACED = {"courant_d_air": "courant_d_air2", "feu_de_paille2": "feu_d
                      "cierge": "cierge2", "cartes_sur_table": "cartes_sur_table2", "atout_errant": "atout_errant2"}
 BALANCE_IDS = BALANCE_IDS | frozenset(BALANCE3_REPLACED.values())
 REPLACED.update(BALANCE3_REPLACED)
+# JokerCatalog.BALANCE4_REPLACED : idem, runs d'avant le 26/12 (RunState.balance4)
+BALANCE4_REPLACED = {"contre_espionnage": "contre_espionnage2", "coeur_de_zinneke2": "coeur_de_zinneke3", "croupier_endormi3": "croupier_endormi4"}
+BALANCE_IDS = BALANCE_IDS | frozenset(BALANCE4_REPLACED.values())
+REPLACED.update(BALANCE4_REPLACED)
 ON_TURN_IDS = ("coup_de_vent", "faux_pas")  # JokerDef.ON_TURN_IDS : a son tour de pli, apres avoir vu une coupe
 STARTING_DECK = ["cameleon", "embuscade", "main_lourde"]  # JokerCatalog.STARTING_DECK
 VALET_FAMILY = ("cameleon", "double_valet", "beau_valet", "bal_des_valets", "valet_de_chambre", "valet_de_chambre2", "beau_valet2")  # JokerCatalog.FAMILIES["valets"]
@@ -635,6 +644,18 @@ class Effect:
         return False
 
     def absorbs_sanction(self):
+        return False
+
+    def absorb(self):
+        """La sanction de l'Oeil est tombee sur lui : un piege a un coup est fini."""
+        pass
+
+    def keeps_heat(self):
+        """True = la jauge reste ou elle est quand l'Oeil a frappe pour rien."""
+        return False
+
+    def protects(self, plays, rules):
+        """True = personne ne peut couper ce pli (La Carte Maitresse)."""
         return False
 
     def on_contract(self, contract, rules):
@@ -1039,9 +1060,17 @@ class Collet(Trap):
 
 class ContreEspionnage(Trap):
     def absorbs_sanction(self):
-        if self.spent:
-            return False
+        return not self.spent
+
+    def absorb(self):
         self.spent = True
+
+
+class ContreEspionnage2(Trap):
+    def absorbs_sanction(self):
+        return True
+
+    def keeps_heat(self):
         return True
 
 
@@ -2311,6 +2340,67 @@ class Cierge2(Aura):
             rules.state.draw_jokers(self.owner, 1)
 
 
+# --- lot 2 du jeu de skill 26/12 (whist-4-it 80b78faa) ---
+
+class CoeurDeZinneke3(Aura):
+    """+3 par pli gagne hors atout avec un 10 ou moins, 2 fois par donne."""
+    BONUS = 3
+    TIMES = 2
+    HIGHEST = 8  # le 10
+
+    def __init__(self, jid, owner):
+        super().__init__(jid, owner)
+        self.paid = 0
+
+    def on_trick_resolved(self, winner, plays, rules):
+        if winner != self.owner or self.paid >= self.TIMES:
+            return
+        if any(s == self.owner and rank_of(c) <= self.HIGHEST and rules.card_suit(c) != rules.current_trump for s, c in plays):
+            self.paid += 1
+            rules.add_score(self.owner, self.BONUS)
+
+
+class CroupierEndormi4(Effect):
+    """Le proprietaire coupe le prochain paquet whiste (joker_match.Match._cut)."""
+    def pointless(self, rules):
+        return rules.cuts_owed[self.owner] or rules.last_hand
+
+    def pointless_reason(self):
+        return "no_cut"
+
+    def on_play(self, rules, target=-1):
+        rules.cuts_owed[self.owner] = True
+        return {}
+
+
+class CarteMaitresse(Effect):
+    """Pour ce pli, sa carte ne peut pas etre coupee si elle est la plus forte restante de sa couleur, As exclu."""
+    scope = TRICK
+
+    def pointless(self, rules):
+        return rules.trick_trump() is None
+
+    def protects(self, plays, rules):
+        """`plays` = le pli vu sous les jokers (JokerRules.trick_winner)."""
+        if self.owner in rules.joker_cards:
+            return False
+        mine = next((c for s, c in plays if s == self.owner), None)
+        if mine is None or suit_of(mine) != rules.current_led or suit_of(mine) == rules.current_trump:
+            return False
+        rank = rank_of(mine)
+        if any(e.raises((self.owner, mine)) for e in rules.live()):
+            rank = ACE + 1
+        elif rank == ACE:
+            return False
+        left = [c for s, c in plays if s not in rules.joker_cards]
+        down = {s for s, _c in rules.game.current_trick}
+        for seat, hand in enumerate(rules.game.hands):
+            # step_joker_card met la carte de joker au bout de la main le temps de la poser
+            held = hand[:-1] if seat in rules.joker_cards and seat not in down else hand
+            left.extend(rules.card_suit(c) * 13 + rank_of(c) for c in held)
+        return not any(suit_of(c) == suit_of(mine) and rank_of(c) > rank for c in left)
+
+
 class CartesSurTable2(CartesSurTable):
     def on_play(self, rules, target=-1):
         rules.state.gain_energy(self.owner, 1)
@@ -2359,6 +2449,8 @@ EFFECTS = {
     "courant_d_air2": CourantDAir2, "feu_de_paille3": FeuDePaille3, "poche_interieure3": PocheInterieure3,
     "meche_courte3": MecheCourte3, "croupier_endormi3": CroupierEndormi3, "trouble_fete2": TroubleFete2,
     "cierge2": Cierge2, "cartes_sur_table2": CartesSurTable2, "atout_errant2": AtoutErrant,
+    "contre_espionnage2": ContreEspionnage2, "coeur_de_zinneke3": CoeurDeZinneke3, "croupier_endormi4": CroupierEndormi4,
+    "carte_maitresse": CarteMaitresse,
 }
 assert set(EFFECTS) == set(CATALOG)
 
@@ -2794,6 +2886,8 @@ class MatchState:
                 if self.bot_spares(seat, options[best]) or (not self.bot_spares(seat, options[i]) and better):
                     best = i
             return [best]
+        if kind == "cut":  # la carte la plus haute, la premiere a egalite
+            return [max(range(len(options)), key=lambda i: (rank_of(options[i]), -i))]
         return [0] if options else []
 
     def choose(self, seat, picks):
@@ -2863,6 +2957,8 @@ class MatchState:
             self.discard[seat].extend(found)
             for jid in reversed(kept_ids):
                 pile.append(jid)
+        elif kind == "cut":
+            self.rules.choose_cut(seat, at[0])
         elif kind == "target":
             self.cast_free(seat, choice["joker"], int(options[at[0]]))
 
@@ -2914,6 +3010,11 @@ class JokerRules:
         # scorer(game, contract) -> score de base de la donne (WhistTable._score_hand) ; une
         # fonction de module (jamais une fermeture : clone() = deepcopy garde la meme fonction)
         self.scorer = None
+        # Croupier Endormi4 : par siege, une coupe du prochain paquet encore due ; puis les coupes proposees et la choisie
+        self.cuts_owed = [False] * NUM_PLAYERS
+        self.cut_points = []
+        self.cut_point = -1
+        self.last_hand = False  # RogueMatch._on_last_hand, pose par joker_match.Match
         # 65a7 (d74be81) : par siege, les effets de donne dans ses cases (None = libre) ;
         # un 3e prend la case de bot_case, celui qu'il remplace s'arrete
         self.lasting_cases = [LASTING_CASES] * NUM_PLAYERS
@@ -3190,6 +3291,10 @@ class JokerRules:
             if any(e.takes_trick(p, self) for e in live):
                 return p[0]
         competing = [p for p in plays if all(e.competes(p, self) for e in live)]
+        shields = {e.owner for e in live if e.protects(plays, self)} if trump is not None and trump != led else set()
+        if shields:  # La Carte Maitresse ; b0f7 : la carte protegee reste, meme jouee comme atout (Manche Truquee)
+            competing = [p for p in competing if p[0] in shields
+                         or (suit_of(p[1]) != trump and not any(e.plays_as_trump(p, self) for e in live))]
         if not competing:
             return plays[0][0]
         inverted = any(e.inverts() for e in live)
@@ -3255,11 +3360,17 @@ class JokerRules:
     def hides_suspicion(self, seat):
         return any(e.hides_suspicion(seat) for e in self.live())
 
-    def absorbs_sanction(self):
-        for e in self.live():
-            if e.absorbs_sanction():
-                return True
-        return False
+    def sanction_shield(self, seat):
+        """L'effet de `seat` qui prendrait la sanction de l'Oeil, None sinon ; rien n'est consomme."""
+        return next((e for e in self.live() if e.owner == seat and e.absorbs_sanction()), None)
+
+    def choose_cut(self, seat, pick):
+        self.cuts_owed[seat] = False
+        self.cut_point = self.cut_points[pick]
+
+    def take_cut(self):
+        point, self.cut_point = self.cut_point, -1
+        return point
 
     def on_contract(self, contract):
         changed = False
@@ -3512,8 +3623,10 @@ def watch_eye(state, rules, sanction, jid):
     pris ; la sanction tombe, la jauge se vide."""
     if sanction == "" or state.suspicion < state.eye_threshold or jsuspicion(jid) == 0:
         return
-    if rules.absorbs_sanction():
+    shield = rules.sanction_shield(PLAYER)
+    if shield is not None:
         sanction = "absorbed"
+        shield.absorb()
     if sanction == "points":
         rules.add_score(PLAYER, -EYE_POINTS)
     elif sanction == "confisque":
@@ -3522,7 +3635,8 @@ def watch_eye(state, rules, sanction, jid):
         state.confiscated.append(jid)
     elif sanction == "allumettes":
         state.next_hand_malus = NO_ENERGY
-    state.suspicion = 0
+    if shield is None or not shield.keeps_heat():
+        state.suspicion = 0
 
 
 def heuristic_action(hand, seat):

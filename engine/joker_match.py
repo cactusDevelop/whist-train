@@ -23,9 +23,10 @@ from engine.bidding import Bidding, bid_action_to_dict, legal_action_ids_with_ha
 from engine.cards import NUM_PLAYERS, legal_plays, suit_of, rank_of
 from engine.jokers import BOSS_DECKS, BOSS_SEAT, ELITE_SEATS, PLAYER, JokerHand, JokerRules, MatchState
 from engine.trou import detect_trou
-from engine.whisted import DeckChain, deal_uniform
+from engine.whisted import DeckChain, deal_packets, deal_uniform, is_jeu_blanc, undeal_packets
 
 HANDS_PER_MATCH = 5
+CUTS = 3  # JokerRules.CUTS (Croupier Endormi4)
 TIEBREAK_OWN = 0.1
 
 
@@ -113,11 +114,39 @@ class Match:
             self.chain = DuelDeals(config["duel_seed"])
         else:
             self.chain = DeckChain(1.0, self.rng)  # entrainement 100 % whiste
+        self.hands_dealt = 0  # donnes jouees, passes generales exclues
+
+    def _cut(self, hands, dealer):
+        """JokerRules.holds_deal + _offer_cut (Croupier Endormi4) : le proprietaire choisit parmi CUTS coupes
+        sans Jeu blanc, chacune montree par la premiere carte qu'il recevrait. `hands` rend son paquet, donc une
+        donne fixee (Match.deals) se coupe aussi ; offre tiree de la donne seule, la meme pour toutes les branches."""
+        rules, first = self.rules, (dealer + 1) % NUM_PLAYERS
+        seat = next(((first + i) % NUM_PLAYERS for i in range(NUM_PLAYERS) if rules.cuts_owed[(first + i) % NUM_PLAYERS]), None)
+        if seat is None:
+            return hands
+        pack = undeal_packets(hands, first)
+        points = list(range(1, len(pack)))
+        random.Random(repr(pack)).shuffle(points)
+        deals = {}
+        for p in points:
+            deal = deal_packets(pack[p:] + pack[:p], first)
+            if not is_jeu_blanc(deal):
+                deals[p] = deal
+                if len(deals) == CUTS:
+                    break
+        if not deals:
+            return hands
+        rules.cut_points = list(deals)
+        self.state.offer_choice(seat, {"kind": "cut", "joker": "croupier_endormi4", "min": 1, "max": 1,
+                                       "options": [d[seat][0] for d in deals.values()]})
+        self.state.settle_player_choice(seat)
+        return deals[rules.take_cut()]
 
     def next_hand(self):
         """Nouvelle donne (RogueMatch._on_new_hand : end_hand, new_hand,
         start_hand) jusqu'a un contrat joue. Une passe generale redonne et
         repioche, comme une nouvelle donne du jeu. -> JokerHand."""
+        redeal = False
         while True:
             self.state.end_hand()
             self.rules.new_hand(None, None)
@@ -129,6 +158,10 @@ class Match:
             else:
                 hands, dealer, whisted = self.chain.deal(self.rng)
                 self.recorded.append(([list(h) for h in hands], dealer, whisted))
+            # pas de coupe sur un Brimborion (reportee) ni sur la redistribution d'une passe generale
+            if (whisted or self.config["kind"] == "duel") and not redeal:
+                hands = self._cut(hands, dealer)
+            redeal = True
             self.rules.deal_hands = hands
             if self.config.get("force_misere"):  # mesure ciblee (scripts/misere_jokers.py), jamais a l'entrainement
                 contract = forced_misere(self.config["force_misere"], hands, self.rng)
@@ -152,6 +185,8 @@ class Match:
                 if seat not in J.attackers(contract) and contract.get("type", "") in J.DEFENCE:
                     self.state.adapt(seat, J.DEFENCE[contract["type"]])
             self.rules.on_contract(contract)  # Rachat
+            self.hands_dealt += 1
+            self.rules.last_hand = self.hands_dealt >= HANDS_PER_MATCH
             game = dispatch_play_phase2(contract, hands, dealer, bid_summary, whisted)
             self.rules.bind(game, contract)
             self.rules.scorer = base_score
@@ -520,6 +555,9 @@ def _rules_card(hand, seat, card):
         for e in rules.effects:
             if e.owner == PLAYER and J.base_id(e.id) == "faux_pas":
                 card = e.bot_card(seat, card, legal, rules)
+        if led is None and any(e.owner == PLAYER and J.base_id(e.id) == "carte_maitresse" for e in rules.effects):
+            from agents import joker_expert as X  # il entame la carte pour laquelle il l'a lancee
+            card = max(X.masters(hand, PLAYER), key=rank_of, default=card)
     if seat == PLAYER and led is not None and J.in_misere(PLAYER, rules) and len(legal) > len(legal_plays(g.hands[seat], led)):
         trump = rules.trick_trump()
         safe = [c for c in legal if rules.trick_winner(list(g.current_trick) + [(seat, c)], led, trump) != seat]

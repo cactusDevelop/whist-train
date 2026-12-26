@@ -130,7 +130,7 @@ def raw_state(hand, seat):
 
 # attribut Python -> cle de save_data() (joker_effects.gd)
 EFFECT_DATA = {"target": "target", "start": "from", "left": "left", "used": "used", "lost": "lost", "stop_at": "stop_at",
-               "streak": "streak", "gained": "gained"}
+               "streak": "streak", "gained": "gained", "paid": "paid"}
 
 
 def effect_data(e):
@@ -150,9 +150,12 @@ def dump_cases(weights, n_cases, seed=20261011):
         lg = logits_np(weights, np.asarray(obs))
         action = max((i for i in range(J.ACTION_DIM) if mask[i]), key=lambda i: lg[i])
         if len(cases) < n_cases and rng.random() < 0.35:
+            h = J.heuristic_action(hand, seat)
             cases.append({"state": raw_state(hand, seat), "obs_dim": O.OBS_DIM, "expected_obs": obs,
                           "expected_mask": mask, "expected_logits": [float(x) for x in lg],
-                          "expected_action": action})
+                          "expected_action": action,
+                          # 24/11 : routage boss fossoyeur -> heuristique (JokerAI._heuristic, whist-4-it)
+                          "expected_heuristic": "" if not h else J.CASTABLE[h - 1]})
         return action
 
     while len(cases) < n_cases:

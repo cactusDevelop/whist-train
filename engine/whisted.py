@@ -55,6 +55,16 @@ def deal_packets(cards, start, packet_sizes=WHISTED_PACKET_SIZES):
     return hands
 
 
+def undeal_packets(hands, start, packet_sizes=WHISTED_PACKET_SIZES):
+    """Inverse de deal_packets : le paquet qui a donne `hands` (ordre de reception)."""
+    pack, at = [], 0
+    for size in packet_sizes:
+        for offset in range(NUM_PLAYERS):
+            pack.extend(hands[(start + offset) % NUM_PLAYERS][at:at + size])
+        at += size
+    return pack
+
+
 def deal_whisted(pack, dealer, rng):
     if pack is None or len(pack) != NUM_CARDS:
         pack = shuffled_full_deck(rng)

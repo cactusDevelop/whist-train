@@ -368,6 +368,7 @@ def v2_tests():
     oks += balance_55e9_tests()
     oks += balance_3fed_tests()
     oks += balance_1886_tests()
+    oks += skill_cc0e_tests()
     return oks
 
 
@@ -535,7 +536,7 @@ def dominion_tests():
 
     new = sorted(J.DOMINION_REPLACED.values())
     oks.append(check("ids : les 12 au catalogue, hors REPLACED ; les anciens dedans",
-                     [all(i in J.CATALOG and (i not in J.REPLACED or i in J.BALANCE3_REPLACED) for i in new), all(o in J.REPLACED for o in J.DOMINION_REPLACED)], [True, True]))
+                     [all(i in J.CATALOG and (i not in J.REPLACED or i in {**J.BALANCE3_REPLACED, **J.BALANCE4_REPLACED}) for i in new), all(o in J.REPLACED for o in J.DOMINION_REPLACED)], [True, True]))
     oks.append(check("ids : CASTABLE du reseau inchange (7 actions)", J.CASTABLE,
                      ["coup_de_vent", "coup_du_chapeau", "embuscade", "faux_pas", "inversion", "kermesse", "main_lourde"]))
     oks.append(check("regles du joueur simule : les 12", [j for j in new if j not in X.RULES], []))
@@ -948,7 +949,7 @@ def balance_55e9_tests():
     oks.append(check("55e9 : couts Double Valet 2, Lune Noire 1", (J.jcost("double_valet"), J.jcost("lune_noire")), (2, 1)))
     new = sorted(J.BALANCE_REPLACED.values())
     oks.append(check("55e9 : nouveaux au catalogue hors REPLACED, anciens dedans",
-                     [all(i in J.CATALOG and (i not in J.REPLACED or i in J.BALANCE3_REPLACED) for i in new), all(o in J.REPLACED for o in J.BALANCE_REPLACED)],
+                     [all(i in J.CATALOG and (i not in J.REPLACED or i in {**J.BALANCE3_REPLACED, **J.BALANCE4_REPLACED}) for i in new), all(o in J.REPLACED for o in J.BALANCE_REPLACED)],
                      [True, True]))
     oks.append(check("55e9 : CASTABLE du reseau inchange", J.CASTABLE,
                      ["coup_de_vent", "coup_du_chapeau", "embuscade", "faux_pas", "inversion", "kermesse", "main_lourde"]))
@@ -1026,6 +1027,103 @@ def balance_3fed_tests():
     cast(state, rules, "fumee_de_pipe2")
     J.spend(state, 0, "kermesse", {})
     oks.append(check("fumee2 : un joker qui ne chauffe pas : rien", state.joker_hand[0], []))
+    return oks
+
+
+def skill_cc0e_tests():
+    """Lot 2 du jeu de skill 26/12 (whist-4-it 80b78faa), contre tests/balance_jokers_runner.gd."""
+    import engine.joker_match as jm
+    from agents import joker_expert as X
+    from engine.whisted import deal_packets, is_jeu_blanc, shuffled_full_deck, undeal_packets
+    oks = []
+    new = list(J.BALANCE4_REPLACED.values()) + ["carte_maitresse"]
+    oks.append(check("cc0e : type, rarete, cout", [J.CATALOG[j][:3] for j in new],
+                     [("piege", "comptoir", 1), ("aura", "comptoir", 0), ("sort", "comptoir", 1), ("sort", "salle", 0)]))
+    oks.append(check("cc0e : anciens remplaces, hors CASTABLE, une regle chacun",
+                     (all(j in J.REPLACED for j in J.BALANCE4_REPLACED), [j for j in new if j in J.CASTABLE or j in J.REPLACED],
+                      [j for j in new if j not in X.RULES or j not in X.PLAYER_PRIORITY]), (True, [], [])))
+    # Contre-Espionnage : l'ancien une fois et la jauge tombe, le nouveau toute la donne et elle reste
+    for jid, want in (("contre_espionnage", [(0, 0), (-20, 0)]), ("contre_espionnage2", [(0, 10), (0, 10)])):
+        state, rules, game = combo_state([])
+        rules.play(0, jid)
+        for _ in range(3):
+            rules.sanction_shield(0)  # la question ne consomme rien
+        got = []
+        for _ in range(2):
+            state.suspicion = 10
+            J.watch_eye(state, rules, "points", "regard_furtif")
+            got.append((rules.score_bonus[0], state.suspicion))
+        oks.append(check(jid + " : deux sanctions", got, want))
+    state, rules, game = combo_state([])
+    rules.play(1, "contre_espionnage2")
+    oks.append(check("contre-espionnage : son seul proprietaire", (rules.sanction_shield(0), rules.sanction_shield(1) is not None), (None, True)))
+    # Coeur de Zinneke3 (atout pique)
+    state, rules, game = combo_state([])
+    rules.play(0, "coeur_de_zinneke3")
+    rules.current_trump = S
+    got = []
+    for w, c in ((0, card(H, 11)), (1, card(H, 9)), (0, card(S, 9)), (0, card(H, 10)), (0, card(C, 2)), (0, card(H, 3))):
+        rules.on_trick_resolved(w, [(0, c)])
+        got.append(rules.score_bonus[0])
+    oks.append(check("zinneke3 : 10 ou moins hors atout, 2 fois", got, [0, 0, 0, 3, 6, 6]))
+    # Carte Maitresse : dame de coeur entamee, coupee par le siege 1
+    def ruffed(mine, others, jokers=((0, "carte_maitresse"),), trump=S):
+        state, rules, game = combo_state([])
+        for seat, j in jokers:
+            rules.play(seat, j)
+        plays = [(0, mine), (1, card(S, 2)), (2, card(H, 4)), (3, card(H, 5))]
+        game.hands = [[mine], [plays[1][1]], [plays[2][1]] + others, [plays[3][1]]]
+        return rules.trick_winner(plays, J.suit_of(mine), trump)
+    oks.append(check("carte maitresse : plus forte restante, pas coupee", ruffed(card(H, 12), []), 0))
+    oks.append(check("carte maitresse : sans elle, coupee", ruffed(card(H, 12), [], ()), 1))
+    oks.append(check("carte maitresse : le roi est encore la", ruffed(card(H, 12), [card(H, 13)]), 1))
+    oks.append(check("carte maitresse : l'As est exclu", ruffed(card(H, 14), []), 1))
+    oks.append(check("carte maitresse : contre la Manche Truquee d'un autre", ruffed(card(H, 12), [], ((0, "carte_maitresse"), (1, "manche_truquee"))), 0))
+    oks.append(check("b0f7 : avec sa propre Manche Truquee, il prend le pli", ruffed(card(H, 12), [], ((0, "carte_maitresse"), (0, "manche_truquee"))), 0))
+    state, rules, game = combo_state([])
+    game.trump_suit = None
+    oks.append(check("carte maitresse : inutile sans atout", J.make_effect("carte_maitresse", 0).pointless(rules), True))
+    # Croupier Endormi4
+    state, rules, game = combo_state(["croupier_endormi4", "croupier_endormi4"])
+    cast(state, rules, "croupier_endormi4")
+    oks.append(check("croupier4 : une coupe due, pas deux", (rules.cuts_owed[0], state.play_error(0, "croupier_endormi4")), (True, "no_cut")))
+    rules.cuts_owed[0], rules.last_hand = False, True
+    oks.append(check("croupier4 : refuse a la derniere donne", state.play_error(0, "croupier_endormi4"), "no_cut"))
+    pack = shuffled_full_deck(random.Random(3))
+    oks.append(check("undeal_packets : inverse de deal_packets", all(undeal_packets(deal_packets(pack, s), s) == pack for s in range(4)), True))
+    m = jm.Match({"kind": "elite", "act": 1, "eye": "", "deck": [], "style": "none"}, 7)
+    hands = deal_packets(pack, 1)
+    oks.append(check("croupier4 : rien de du, donne inchangee", m._cut(hands, 0) is hands, True))
+    seen, offer = [], m.state.offer_choice
+    m.state.offer_choice = lambda seat, choice: (seen.append(choice["options"]), offer(seat, choice))
+    m.rules.cuts_owed[0] = True
+    got = m._cut(hands, 0)
+    oks.append(check("croupier4 : 3 coupes, la plus haute carte en main",
+                     (len(seen[0]), got[0][0] == max(seen[0], key=lambda c: c % 13), is_jeu_blanc(got), sorted(sum(got, [])) == list(range(52)),
+                      m.rules.cuts_owed[0], m.rules.cut_point, m.state.choices[0]), (3, True, False, True, False, -1, {})))
+    m.rules.cuts_owed[0] = True
+    oks.append(check("croupier4 : meme donne, meme offre", m._cut(hands, 0), got))
+    m = jm.Match({"kind": "boss", "boss": "moine", "act": 1, "eye": "", "deck": [], "style": "none"}, 7, [(hands, 0, False), (hands, 0, True)])
+    m.rules.cuts_owed[0], owed = True, []
+    for _ in range(2):
+        m.next_hand()
+        owed.append(m.rules.cuts_owed[0])
+    oks.append(check("croupier4 : reporte apres un Brimborion", owed, [True, False]))
+    # matchs complets
+    casts = {}
+    rng = random.Random(26)
+    for _ in range(12):
+        cfg = jm.random_config(rng)
+        cfg["style"], cfg["deck"] = "expert", new * 2
+        m = jm.Match(cfg, rng.randrange(1 << 30))
+        for _h in range(jm.HANDS_PER_MATCH):
+            hand = m.next_hand()
+            jm.play_out(hand, J.heuristic_action)
+            m.finish(hand)
+            for j in hand.state.cast_ids[0]:
+                casts[j] = casts.get(j, 0) + 1
+    print("cc0e, lances par le joueur simule :", sorted(casts.items()))
+    oks.append(check("cc0e : les 4 sont lances en match", sorted(casts), sorted(new)))
     return oks
 
 
