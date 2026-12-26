@@ -30,18 +30,26 @@ from engine.cards import deal
 from engine.trou import detect_trou
 
 NUM_SEQUENCES = 300
+NUM_TROU_SEQUENCES = 300  # Trou dont un membre ou les deux sont interroges (2026-12-26)
 NUM_PAROLE_SEQUENCES = 100  # orientees passe parole + saut du proposeur (2026-09-27)
 MAX_STEPS_PER_SEQUENCE = 200
 
 
-def random_sequence(rng, seq_id, parole_bias=False):
+def random_sequence(rng, seq_id, parole_bias=False, trou_asked=False):
     dealer = rng.randrange(4)
     b = Bidding(dealer)
     hands = deal(rng)
     trou_info = detect_trou(hands)
+    while trou_asked and trou_info is None:
+        hands = deal(rng)
+        trou_info = detect_trou(hands)
     trou_seed = None
+    asked = []
+    if trou_asked:
+        members = [trou_info["declarer"], trou_info["partner"]]
+        asked = rng.choice([members, members[:1], members[1:]])
     if trou_info is not None:
-        b.seed_trou(trou_info)
+        b.seed_trou(trou_info, asked)
         # Regle du 2026-10-01 : plus de choix d'atout avant l'enchere -- le
         # Trou est seede sans atout ni niveau (game/bidding.gd::
         # seed_trou_contract(declarer, partner, is_royal, anchor_card)).
@@ -51,12 +59,18 @@ def random_sequence(rng, seq_id, parole_bias=False):
             "anchor_suit": trou_info["anchor_suit"], "anchor_card": trou_info["anchor_card"],
             "is_royal": trou_info["is_royal"],
         }
+        if asked:
+            trou_seed["asked"] = asked
 
     steps = []
     guard = 0
     while not b.finished and guard < MAX_STEPS_PER_SEQUENCE:
         guard += 1
         seat = b.turn
+        if b.can_keep_trou(seat) and rng.random() < 0.6:
+            steps.append({"seat": seat, "action": {"action": "keep"}})
+            assert b.keep_trou(seat), "keep juge legal puis refuse -- bug interne"
+            continue
         legal = b.legal_action_ids(seat)
         if not legal:
             break
@@ -107,6 +121,8 @@ def main():
     rng = random.Random(20260918)
     sequences = [random_sequence(rng, i) for i in range(NUM_SEQUENCES)]
     sequences += [random_sequence(rng, NUM_SEQUENCES + i, parole_bias=True) for i in range(NUM_PAROLE_SEQUENCES)]
+    first = NUM_SEQUENCES + NUM_PAROLE_SEQUENCES
+    sequences += [random_sequence(rng, first + i, trou_asked=True) for i in range(NUM_TROU_SEQUENCES)]
     unfinished = sum(1 for s in sequences if not s["finished"])
     os.makedirs("godot_export", exist_ok=True)
     out_path = os.path.join("godot_export", "bid_cross_check_sequences.json")

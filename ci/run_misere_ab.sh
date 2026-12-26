@@ -5,6 +5,14 @@ if [ "${AB_PART:-}" = moine_replay ]; then
   python -u scripts/moine_replay.py
   exit 0
 fi
+# part=trou_<graine> : annonces au-dessus du Trou (scripts/trou_overbid_ab.py), apres les tests du moteur.
+if [[ "${AB_PART:-}" == trou_* ]]; then
+  python -u scripts/test_engine.py & t1=$!
+  python -u scripts/test_expert_bot.py & t2=$!
+  wait "$t1"; wait "$t2"
+  python -u scripts/trou_overbid_ab.py --minutes "${FREE_MINUTES:-30}" --workers 4 --weights godot_weights_ingame --seed "${AB_PART#trou_}"
+  exit 0
+fi
 # A/B des regles de misere de l'ExpertBot (signalement 24/11 Petite Misere). Mesure seule.
 # Input minutes = duree ; input part = graine (vide = principale). Chaine (meme graine + 7) tant que
 # ci/misere_ab_stop_at (UTC) laisse >= 60 min ; duree = min(330, temps restant - 15).

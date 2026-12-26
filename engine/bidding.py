@@ -98,6 +98,11 @@ NUM_BID_ACTIONS = _RAISE_TO_BASE + len(RAISE_TO_LEVELS)  # 56
 NUM_BID_ACTIONS_V1 = _RAISE_TO_BASE  # 52 : reseaux d'avant le saut, voir agents/evolution.py:widen_bid_net
 
 
+# Voix d'un membre du Trou (game/bidding.gd::trou_voice, 2026-12-26 : « chacun peut toujours rencherir au
+# dessus du Trou ») : muet = jamais interroge (les bots, et toutes les donnes d'avant), interroge, garde.
+TROU_SILENT, TROU_ASKED, TROU_KEPT = 0, 1, 2
+
+
 def bid_action_to_dict(action_id):
     """Traduit un id d'action en description (action, suit/level/kind) --
     API publique destinee au futur pont Godot. `solo`/`abondance`/
@@ -162,6 +167,7 @@ class Bidding:
         # Genre de la derniere annonce de chaque siege (last_action[seat]["action"]
         # de game/bidding.gd, None = pas encore parle) : Main de Fer (043f).
         self.last_action = [None] * NUM_PLAYERS
+        self.trou_voice = [TROU_SILENT] * NUM_PLAYERS
         self.waiting_player = -1
         self.turn = (dealer_index + 1) % NUM_PLAYERS
         self.first_bidder = self.turn
@@ -173,14 +179,15 @@ class Bidding:
         # a jour par apply() -- seul point d'entree des actions d'enchere.
         self.bid_summary = new_bid_summary()
 
-    def seed_trou(self, trou_info):
+    def seed_trou(self, trou_info, asked=()):
         """Trou/Trou Royal auto-declenche (main a 3-4 as, jamais un choix
         d'enchere -- voir engine/trou.py:detect_trou), AVANT le debut de
         l'enchere normale. Regle du 2026-10-01 (game/bidding.gd::
         seed_trou_contract) : le contrat est seede SANS atout ni niveau
         (fixes plus tard par l'entame du bouche-trou, voir
         engine/team_trump.py:_fix_trou_contract) ; il garde son rang 13 et
-        reste surenchérissable. Plus aucune decision pre-enchere."""
+        reste surenchérissable. Plus aucune decision pre-enchere.
+        `asked` : membres du Trou interroges a leur tour (trou_voice)."""
         contract = {"type": "trou", "suit": None, "level": 0,
                     "declarer": trou_info["declarer"], "partner": trou_info["partner"],
                     "royal": trou_info["is_royal"], "anchor_card": trou_info["anchor_card"]}
@@ -193,6 +200,9 @@ class Bidding:
         # chelem "1er tour" pour lui, et drapeau deja-agi dans l'observation.
         self.has_acted[contract["declarer"]] = True
         self.last_action[contract["declarer"]] = "trou"
+        for seat in (contract["declarer"], contract["partner"]):
+            if seat in asked:
+                self.trou_voice[seat] = TROU_ASKED
         self.has_started = True
         update_bid_summary(self.bid_summary, self, contract["partner"], "trou")
         self._advance_to_next_pending_seat()
@@ -212,7 +222,7 @@ class Bidding:
                 if c["declarers"]:
                     out.append(c)
             elif c["type"] in ("emballage", "trou"):
-                if self.active[c["declarer"]] and self.active[c["partner"]]:
+                if self.active[c["declarer"]] and self.active[c["partner"]] and not c.get("dissolved"):
                     out.append(c)
             else:  # solo
                 if self.active[c["declarer"]]:
@@ -244,9 +254,52 @@ class Bidding:
         suit_priority = 4 if suit is None else (3 - suit)
         return rung * 10 + suit_priority
 
-    def _outranks_everything_live(self, candidate):
+    def _outranks_everything_live(self, candidate, may_join=False):
+        """`may_join` : ignorer la misere vivante du meme genre (on la rejoint)."""
         score = self._score(candidate)
-        return all(self._score(c) < score for c in self._live_contracts())
+        return all(self._score(c) < score for c in self._live_contracts()
+                   if not (may_join and c["type"] == "misere" and c["kind"] == candidate["kind"]))
+
+    # --- Trou : le garder ou annoncer plus haut (miroir de game/bidding.gd) ---
+
+    def _trou_index_of(self, seat):
+        ci = self.lie_contract_index[seat]
+        return ci if ci != -1 and self.contracts[ci]["type"] == "trou" else -1
+
+    def _tied(self, seat):
+        return self.lie_contract_index[seat] != -1 and not (
+            self._trou_index_of(seat) != -1 and self.trou_voice[seat] != TROU_SILENT)
+
+    def _is_first_turn(self, seat):
+        """L'annonce forcee du Trou n'est pas un tour de parole."""
+        return not self.has_acted[seat] or (
+            self.trou_voice[seat] != TROU_SILENT and self.last_action[seat] == "trou")
+
+    def can_keep_trou(self, seat):
+        """Interroge sur un Trou en tete : le garder ou monter, jamais se coucher."""
+        ci = self._trou_index_of(seat)
+        return (self._can_act(seat) and ci != -1 and self.trou_voice[seat] == TROU_ASKED
+                and not self._is_dominated(ci))
+
+    def keep_trou(self, seat):
+        """Hors ids d'action : aucun reseau n'est interroge sur un Trou."""
+        if not self.can_keep_trou(seat):
+            return False
+        self.trou_voice[seat] = TROU_KEPT
+        self.has_acted[seat] = True
+        self.last_action[seat] = "keep"
+        self._advance()
+        return True
+
+    def _leave_trou(self, seat):
+        """`seat` monte au-dessus de son Trou : l'autre membre redevient libre."""
+        ci = self._trou_index_of(seat)
+        if ci == -1:
+            return
+        c = self.contracts[ci]
+        c["dissolved"] = True
+        self.lie_contract_index[c["declarer"]] = -1
+        self.lie_contract_index[c["partner"]] = -1
 
     def _is_dominated(self, contract_index):
         c = self.contracts[contract_index]
@@ -313,7 +366,7 @@ class Bidding:
     def _can_declare_solo_family(self, seat, suit, level):
         if not self._can_act(seat) or seat == self.waiting_player:
             return False
-        if self.lie_contract_index[seat] != -1:
+        if self._tied(seat):
             return False
         restricted = self.solo_only_suit[seat]
         if restricted is not None and restricted != suit:
@@ -326,19 +379,22 @@ class Bidding:
         return SOLO_MIN_LEVEL <= level <= SOLO_PLAIN_MAX_LEVEL and self._can_declare_solo_family(seat, suit, level)
 
     def can_abondance(self, seat, suit, level):
-        if not (ABONDANCE_MIN_LEVEL <= level <= ABONDANCE_MAX_LEVEL) or self.has_acted[seat]:
+        if not (ABONDANCE_MIN_LEVEL <= level <= ABONDANCE_MAX_LEVEL) or not self._is_first_turn(seat):
             return False
         return self._can_declare_solo_family(seat, suit, level)
 
     def can_solo_chelem(self, seat, suit):
-        if self.has_acted[seat]:
+        if not self._is_first_turn(seat):
             return False
         return self._can_declare_solo_family(seat, suit, SOLO_CHELEM_LEVEL)
 
     def can_misere(self, seat, kind):
         if not self._can_act(seat) or seat == self.waiting_player:
             return False
-        if self.lie_contract_index[seat] != -1 or self.solo_only_suit[seat] is not None:
+        if self._tied(seat) or self.solo_only_suit[seat] is not None:
+            return False
+        if self._trou_index_of(seat) != -1 and not self._outranks_everything_live(
+                {"type": "misere", "kind": kind}, may_join=True):
             return False
         if self._find_misere_entry(kind) is not None:
             return True  # rejoindre une famille deja ouverte : toujours legal
@@ -402,7 +458,7 @@ class Bidding:
         return c["type"] == "emballage" and seat == c["spokesperson"] and not c["parole_passed"]
 
     def can_pass(self, seat):
-        return self._can_act(seat)
+        return self._can_act(seat) and not self.can_keep_trou(seat)
 
     # --- actions : mutation ------------------------------------------------
 
@@ -445,6 +501,7 @@ class Bidding:
         return True
 
     def _declare_solo_family(self, seat, suit, level):
+        self._leave_trou(seat)
         contract = {"type": "solo", "suit": suit, "level": level, "declarer": seat}
         idx = len(self.contracts)
         self.contracts.append(contract)
@@ -474,6 +531,7 @@ class Bidding:
     def misere(self, seat, kind):
         if not self.can_misere(seat, kind):
             return False
+        self._leave_trou(seat)
         idx = self._find_or_create_misere_entry(kind)
         self.contracts[idx]["declarers"].append(seat)
         self.lie_contract_index[seat] = idx
@@ -600,7 +658,10 @@ class Bidding:
         if ci == -1:
             return True
         c = self.contracts[ci]
-        if c["type"] in ("solo", "trou"):
+        if c["type"] == "trou":
+            return self.trou_voice[seat] == TROU_ASKED or (
+                (seat == c["declarer"] or self.trou_voice[seat] != TROU_SILENT) and self._is_dominated(ci))
+        if c["type"] == "solo":
             return seat == c["declarer"] and self._is_dominated(ci)
         if c["type"] == "misere":
             return seat in c["declarers"] and self._is_dominated(ci)
@@ -653,6 +714,9 @@ class Bidding:
             return True
         if parties == 1:
             live = self._live_contracts()
+            if len(live) == 1 and live[0]["type"] == "trou" and any(
+                    self._seat_has_pending_decision(s) for s in range(NUM_PLAYERS)):
+                return False
             if len(live) == 1:
                 self.finished = True
                 self.locked_contract = live[0]

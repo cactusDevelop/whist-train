@@ -304,6 +304,51 @@ def test_trou_seeded_without_atout_then_fixed_by_lead():
         pass
 
 
+def test_trou_members_may_overbid():
+    """Regle du 2026-12-26 (game/bidding.gd::trou_voice) : garder le Trou ou annoncer plus haut."""
+    hands, info = _trou_hands()
+    d, p = info["declarer"], info["partner"]
+
+    def until(b, seat):
+        while b.turn != seat:
+            assert b.keep_trou(b.turn) or b.pass_bid(b.turn)
+
+    b = Bidding(0)
+    b.seed_trou(info)
+    while not b.finished:
+        check("membre muet jamais interroge", b.turn not in (d, p))
+        b.pass_bid(b.turn)
+    check("Trou muet verrouille", b.locked_contract["type"] == "trou")
+
+    b = Bidding(0)
+    b.seed_trou(info, (d, p))
+    asked = set()
+    while not b.finished:
+        seat = b.turn
+        if seat in (d, p):
+            asked.add(seat)
+            check("Trou en tete : se coucher refuse", not b.can_pass(seat) and not b.pass_bid(seat))
+            check("Trou en tete : rien sous l'echelon 13", not b.can_misere(seat, "petite")
+                  and not b.can_abondance(seat, 0, 9) and b.can_misere(seat, "grande") and b.can_abondance(seat, 0, 10))
+            assert b.keep_trou(seat)
+        else:
+            b.pass_bid(seat)
+    check("les deux membres interroges, Trou garde", asked == {d, p} and b.locked_contract["type"] == "trou")
+
+    for riser, other in ((d, p), (p, d)):
+        b = Bidding((riser - 1) % 4)
+        b.seed_trou(info, (d, p))
+        until(b, riser)
+        assert b.abondance(riser, 1, 10)
+        check("Trou dissous, l'autre libre sans couleur imposee",
+              b.contracts[0]["dissolved"] and b.lie_contract_index[other] == -1 and b.solo_only_suit[other] is None)
+        until(b, other)
+        check("l'autre garde son premier tour (abondance 11)", b.can_abondance(other, 0, 11) and b.can_pass(other))
+        while not b.finished:
+            b.pass_bid(b.turn)
+        check("le contrat superieur est joue", b.locked_contract["declarer"] == riser)
+
+
 def test_bidding_always_terminates_all_pass():
     """Personne ne declare jamais rien -> passe generale, jamais de blocage."""
     for dealer in range(4):

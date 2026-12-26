@@ -557,12 +557,15 @@ def _estimate_cached(hand, trump):
 # --- enchere -----------------------------------------------------------------
 
 RAISE_TO = "raise_to"  # saut du proposeur en passe parole (hors ids d'action)
+KEEP_TROU = ("keep",)  # membre du Trou interroge : le garder (Bidding.keep_trou, hors ids d'action)
 RAISE_KIND = "raise_kind"  # saut vers un negatif plus haut (87c39f4, hors ids d'action)
 
 
 def apply_choice(bidding, seat, choice):
     """Applique une decision : id d'action, (RAISE_TO, niveau) ou (RAISE_KIND, misere)."""
     if isinstance(choice, tuple):
+        if choice == KEEP_TROU:
+            return bidding.keep_trou(seat)
         if choice[0] == RAISE_KIND:
             return bidding.apply_raise_misere_to(seat, choice[1])
         return bidding.apply_raise_to(seat, choice[1])
@@ -585,6 +588,8 @@ def _slip(p, key):
 
 
 def choose_bid(bidding, seat, hand):
+    if bidding.can_keep_trou(seat):  # whist_expert_bot.gd::decide_bid_action
+        return KEEP_TROU
     choice = _choose_bid_core(bidding, seat, hand)
     if BID_SLIP <= 0:
         return choice
