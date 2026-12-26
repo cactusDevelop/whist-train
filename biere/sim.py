@@ -163,6 +163,16 @@ for ob in [glass] + mats:
     m.effector_settings.subframes = 4 if ob is glass else 0
     m.effector_settings.surface_distance = 0.5
 
+# the felt holds the beer: a drag on what flows within GRIP_H of it (viscosity would hold it in the glass too)
+GRIP, GRIP2, GRIP_H = float(OPT.get("grip", 0)), float(OPT.get("grip2", 0)), float(OPT.get("gh", 0.12))
+if GRIP or GRIP2:
+    bpy.ops.object.effector_add(type="DRAG", location=(0, 0, 0))
+    fd = bpy.context.object.field
+    fd.shape = "PLANE"
+    fd.linear_drag, fd.quadratic_drag = GRIP, GRIP2
+    fd.falloff_power = 0
+    fd.use_max_distance, fd.distance_max = True, GRIP_H * S
+
 bpy.context.view_layer.objects.active = dom
 dom.select_set(True)
 import time
