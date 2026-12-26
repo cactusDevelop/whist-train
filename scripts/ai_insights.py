@@ -79,7 +79,7 @@ def run_bidding(hands, dealer, trou, force=None):
     -> (bidding, {siege: (1re decision jouee, contexte)})."""
     b = Bidding(dealer)
     if trou is not None:
-        b.seed_trou(trou)
+        b.seed_trou(trou, expert_bot.trou_speakers(trou, hands))
     first = {}
     while not b.finished:
         seat = b.turn
@@ -88,7 +88,7 @@ def run_bidding(hands, dealer, trou, force=None):
             choice = force[1]
         else:
             e = expert_bot.choose_bid(b, seat, hand)
-            choice = bid_route.route(e, BIDDER.decide(b, seat, hand), hand)
+            choice = bid_route.route(e, BIDDER.decide(b, seat, hand), hand, bidding=b)
         if seat not in first:
             first[seat] = (choice, "apres_annonce" if b.contracts else ("premier" if not any(b.has_acted) else "apres_passe"))
         if not expert_bot.apply_choice(b, seat, choice):

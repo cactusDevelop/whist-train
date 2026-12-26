@@ -33,6 +33,8 @@ BID_ROUTE = frozenset([
 def bid_label(choice, suit=True):
     """Categorie d'une decision : id d'action, (RAISE_TO, niveau) ou (RAISE_KIND, misere)."""
     if isinstance(choice, tuple):
+        if choice == expert_bot.KEEP_TROU:
+            return "keep"
         if choice[0] == expert_bot.RAISE_KIND:
             return "raise_misere_%s" % choice[1]
         return "raise_to_%d" % choice[1]
@@ -49,9 +51,14 @@ def bid_label(choice, suit=True):
     return a
 
 
-def route(expert_choice, net_choice, hand, cells=BID_ROUTE):
+def route(expert_choice, net_choice, hand, cells=BID_ROUTE, bidding=None):
     """Decision jouee : celle du reseau si elle differe, que la cellule est routee et, pour un emballage,
-    que la main apporte assez au proposeur (net_emballer_ok)."""
+    que la main apporte assez au proposeur (net_emballer_ok). `bidding` : avec RAISE_ON_TOP, une misere du reseau
+    qui resterait sous le contrat en tete est refusee."""
+    if expert_bot.RAISE_ON_TOP and bidding is not None and not isinstance(net_choice, tuple):
+        info = bid_action_to_dict(net_choice)
+        if info["action"] == "misere" and not expert_bot.misere_on_top(bidding, info["kind"]):
+            return expert_choice
     if bid_label(net_choice) != bid_label(expert_choice) and \
             (bid_label(expert_choice, False), bid_label(net_choice, False)) in cells:
         if bid_label(net_choice, False) == "emballer" and not net_emballer_ok(

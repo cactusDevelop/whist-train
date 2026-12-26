@@ -88,7 +88,7 @@ import functools
 
 from engine.bidding import (
     ACTION_PASS, ACTION_PASS_PAROLE, ACTION_RAISE, ACTION_WAIT, EMBALLAGE_MAX_LEVEL, EMBALLAGE_MIN_LEVEL,
-    bid_action_to_dict,
+    NUM_BID_ACTIONS, TROU_ASKED, bid_action_to_dict,
     legal_action_ids_with_hand,
     negatives_above,
 )
@@ -145,6 +145,8 @@ RAISE_CAP = 9  # (tune 40411623914 ; 11 avant) niveau maximal atteint par relanc
 # 0 = ExpertBot exact). Bruit DETERMINISTE par situation (meme main + memes coups legaux -> meme erreur) : le duplicate tient.
 BID_SLIP = 0.0  # proba de se tromper d enchere : passe au lieu d annoncer, ou annonce bas niveau au lieu de passer
 PLAY_SLIP = 0.0  # proba de jouer une carte legale au hasard
+RAISE_ON_TOP = False  # relance / misere rejointe : toujours au-dessus du contrat en tete (docs/mesures/relances-20261226.md),
+# False tant que le jeu (whist_expert_bot.gd) n'a pas la meme regle
 RAISE_MARGIN_AT = {}  # {("emballage", 9): 1, ("solo", 7): 1, ...} : relance vers ce niveau
 SOLO_MARGIN_AT = {}  # {8: 1} : solo d'entree a ce niveau
 # 12/11 (14e conseil) : regle STRUCTURELLE de releve. A la relance, les plis de cote estimes dans une couleur
@@ -278,7 +280,7 @@ BID_PARAMS = ("SOLO_MARGIN", "RAISE_MARGIN", "RAISE_CAP", "PLAYER_PROPOSAL_MIN",
               "RAISE_MARGIN_AT", "SOLO_MARGIN_AT", "OPP_SUIT_CAP", "DRAW_MIN_TRUMPS", "DRAW_MIN_MASTER_OK",
               "DEF0_CASH_MARGIN", "DEF0_PARTNER_LOW", "DEF0_LONG_LOW", "DEF0_RENOM",
               "PARTNER_SAFE_LAX", "UNBLOCK_2ND_LOOSE", "DISCARD_RUFFED_SHORT", "COVER_WEAK_PARTNER", "DECL_OVERTAKE_HIGH",
-              "DEF_TROU_TRUMP_LEAD", "DEF_DUCK_RUFF2", "DEF_FOLLOW2", "DECL_DISCARD4", "DECL_DISCARD_MATE")
+              "DEF_TROU_TRUMP_LEAD", "DEF_DUCK_RUFF2", "DEF_FOLLOW2", "DECL_DISCARD4", "DECL_DISCARD_MATE", "RAISE_ON_TOP")
 
 # Profils CONCURRENTS de l'ExpertBot (utilisateur 2026-10-27 : « mets les regles que je viens
 # de te donner en concurrent a l'ExpertBot, pas en remplacement, idem pour toutes les autres
@@ -587,7 +589,32 @@ def _slip(p, key):
     return r if r.random() < p else None
 
 
+def trou_overbid(hand, is_declarer):
+    """Annonce d'un membre du Trou au-dessus de lui, ou None (le garder). Seules les annonces qui passent le critere sur
+    les 2 graines (docs/mesures/trou-surenchere-20261226.md) : abondance 10 a 11 plis estimes, 11 a 12 plis pour le
+    joueur aux As seulement ; misere etalee pour le bouche-trou."""
+    # l'honneur et la longueur d'abord : des series annexes egalent parfois la longue en plis estimes
+    est, suit = max(((estimate_tricks(hand, s), s) for s in range(NUM_SUITS) if solo_suit_ok(hand, s, 10)), default=(0, 0))
+    level = 11 if is_declarer and est >= 12 else 10
+    if est > level:
+        return next(a for a in range(NUM_BID_ACTIONS)
+                    if bid_action_to_dict(a) == {"action": "abondance", "suit": suit, "level": level})
+    if not is_declarer and "etalee" in misere_kinds_for(hand):
+        return next(a for a in range(NUM_BID_ACTIONS) if bid_action_to_dict(a) == {"action": "misere", "kind": "etalee"})
+    return None
+
+
+def trou_speakers(trou, hands):
+    """Bots a interroger (Bidding.seed_trou(asked)) : ceux qui ont une annonce ; les autres restent muets, comme mesure."""
+    return tuple(trou[r] for r in ("declarer", "partner") if trou_overbid(hands[trou[r]], r == "declarer") is not None)
+
+
 def choose_bid(bidding, seat, hand):
+    ci = bidding.lie_contract_index[seat]
+    if ci != -1 and bidding.contracts[ci]["type"] == "trou" and bidding.trou_voice[seat] == TROU_ASKED:
+        above = trou_overbid(hand, seat == bidding.contracts[ci]["declarer"])
+        if above is not None and above in legal_action_ids_with_hand(bidding, seat, hand):
+            return above
     if bidding.can_keep_trou(seat):  # whist_expert_bot.gd::decide_bid_action
         return KEEP_TROU
     choice = _choose_bid_core(bidding, seat, hand)
@@ -685,7 +712,7 @@ def _misere_choice(bidding, by_kind, hand):
     possible tant qu'aucune couleur n'a ete annoncee ; sinon l'annoncer
     quand meme plutot que de se coucher pour de bon."""
     offered = {info["kind"]: a for a, info in by_kind.get("misere", [])}
-    kinds = [k for k in misere_kinds_for(hand) if k in offered]
+    kinds = [k for k in misere_kinds_for(hand) if k in offered and (not RAISE_ON_TOP or misere_on_top(bidding, k))]
     if not kinds:
         return None
     if not _colour_announced(bidding) and "wait" in by_kind:
@@ -726,10 +753,30 @@ def _raise_estimate(bidding, hand, c):
     return own
 
 
+def misere_on_top(bidding, kind):
+    """Annoncer (ou rejoindre) cette misere depasse-t-il tout le reste ?"""
+    return bidding._outranks_everything_live({"type": "misere", "kind": kind}, may_join=True)
+
+
+def _raise_target(bidding, c):
+    """Plus petit niveau de relance de `c` au-dessus du contrat en tete ; 99 si aucun."""
+    if not RAISE_ON_TOP:
+        return c.get("level", 0) + 1
+    floor = max((bidding._score(o) for o in bidding._live_contracts() if o is not c), default=-1)
+    return next((lv for lv in range(c["level"] + 1, EMBALLAGE_MAX_LEVEL + 1)
+                 if bidding._score({**c, "level": lv}) > floor), 99)
+
+
+def _raise(bidding, seat, c, target):
+    """La relance vers `target`, ou None si elle est illegale."""
+    if not bidding.can_raise_to(seat, target):
+        return None
+    return ACTION_RAISE if target == c["level"] + 1 else (RAISE_TO, target)
+
+
 def _respond_to_outbid(bidding, seat, hand, c, legal, by_kind):
     """Le contrat de ce siege vient d'etre depasse (ou la parole lui est
     passee) : relancer d'un pli si la main le porte, sinon passer."""
-    target = c.get("level", 0) + 1
     if c["type"] == "misere":
         # « misere surencherie » : monter au premier negatif au-dessus que la main
         # porte (whist_expert_bot.gd 87c39f4 : saut direct, pas seulement le suivant)
@@ -737,9 +784,12 @@ def _respond_to_outbid(bidding, seat, hand, c, legal, by_kind):
         if ACTION_RAISE in legal:
             kinds = misere_kinds_for(hand)
             for k in above:
-                if k in kinds:
+                if k in kinds and (not RAISE_ON_TOP or misere_on_top(bidding, k)):
                     return ACTION_RAISE if k == above[0] else (RAISE_KIND, k)
         return ACTION_PASS
+    if c["type"] == "trou":
+        return ACTION_PASS  # jamais relancable
+    target = _raise_target(bidding, c)
     if c["type"] == "emballage":
         own = estimate_tricks(hand, c["suit"])
         raise_own = _raise_estimate(bidding, hand, c)
@@ -752,7 +802,7 @@ def _respond_to_outbid(bidding, seat, hand, c, legal, by_kind):
             if solo is not None and own < EMBALLER_MIN + (target - 8):
                 return solo
             if ACTION_RAISE in legal and team >= target + _raise_margin("emballage", target) and target <= RAISE_CAP:
-                return ACTION_RAISE
+                return _raise(bidding, seat, c, target)
             if solo is not None:
                 return solo
             if ACTION_PASS_PAROLE in legal and team == target - 1:
@@ -760,17 +810,21 @@ def _respond_to_outbid(bidding, seat, hand, c, legal, by_kind):
             return ACTION_PASS
         # proposeur, parole passee : l'emballeur a montre (niveau - 5) plis ;
         # une seule decision -> sauter directement au niveau que l'equipe porte
-        team = min(EMBALLAGE_MAX_LEVEL, RAISE_CAP, raise_own + (c["level"] - PROPOSER_ASSUMED) - RAISE_MARGIN)
+        # (il ne passe parole que s'il manque un pli pour depasser : il a montre `target - 1`)
+        shown = target - 1
+        team = min(EMBALLAGE_MAX_LEVEL, RAISE_CAP, raise_own + (shown - PROPOSER_ASSUMED) - RAISE_MARGIN)
         while team >= target and RAISE_MARGIN_AT.get(("emballage", team), 0) and (
-                raise_own + (c["level"] - PROPOSER_ASSUMED) - _raise_margin("emballage", team) < team):
+                raise_own + (shown - PROPOSER_ASSUMED) - _raise_margin("emballage", team) < team):
             team -= 1
         if team >= target and bidding.can_raise_to(seat, team):
             return (RAISE_TO, team)
         return ACTION_PASS
-    if c["type"] == "solo":
-        own = _raise_estimate(bidding, hand, c)
-        return ACTION_RAISE if ACTION_RAISE in legal and own >= target + _raise_margin("solo", target) and target <= RAISE_CAP else ACTION_PASS
-    return ACTION_PASS  # trou (jamais relancable)
+    own = _raise_estimate(bidding, hand, c)
+    if own >= target + _raise_margin("solo", target) and target <= RAISE_CAP:
+        choice = _raise(bidding, seat, c, target)
+        if choice is not None:
+            return choice
+    return ACTION_PASS
 
 
 # --- vue publique du jeu de la carte ----------------------------------------

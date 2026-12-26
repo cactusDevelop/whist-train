@@ -304,8 +304,78 @@ def test_act1_backs_player_20261122():
     check("duel : encheres ExpertBot du jeu ({})", 'match.config.get("kind") == "duel"' in inspect.getsource(joker_match.run_bot_bidding))
 
 
+def test_trou_overbid_20261226():
+    """Annonces au-dessus du Trou retenues par docs/mesures/trou-surenchere-20261226.md, et elles seules."""
+    from agents import bid_route
+    from engine.bidding import bid_action_to_dict
+
+    def above(hand, is_declarer):
+        a = expert_bot.trou_overbid(hand, is_declarer)
+        return a if a is None else bid_action_to_dict(a)
+
+    H = 0
+    eleven = [card(H, r) for r in (12, 11, 10, 9, 8, 7, 6, 5)] + [card(s, 12) for s in (1, 2)] + [
+        card(1, 11), card(2, 2), card(3, 2)]
+    twelve = eleven[:-2] + [card(3, 12), card(3, 2)]
+    ten = eleven[:-3] + [card(1, 2), card(2, 2), card(3, 2)]
+    check("plis estimes 10, 11, 12", [estimate_tricks(h, H) for h in (ten, eleven, twelve)] == [10, 11, 12])
+    ab = lambda level: {"action": "abondance", "suit": H, "level": level}
+    for is_declarer in (True, False):
+        check("10 plis : garder le Trou", above(ten, is_declarer) is None)
+        check("11 plis : abondance 10", above(eleven, is_declarer) == ab(10))
+    check("12 plis : 11 pour le joueur aux As seulement", (above(twelve, True), above(twelve, False)) == (ab(11), ab(10)))
+    low = [card(s, r) for s in range(4) for r in (0, 1, 2)] + [card(0, 3)]
+    check("main imprenable : etalee du bouche-trou seulement",
+          above(low, False) == {"action": "misere", "kind": "etalee"} and above(low, True) is None)
+    check("le routage garde « keep »", bid_route.route(expert_bot.KEEP_TROU, 1, low) == expert_bot.KEEP_TROU)
+
+    rng = random.Random(31)
+    trous = 0
+    while trous < 400:
+        hands = deal(rng)
+        trou = detect_trou(hands)
+        if trou is None:
+            continue
+        trous += 1
+        b = Bidding(rng.randrange(4))
+        asked = (trou["declarer"], trou["partner"])  # tous interroges : garder ou annoncer, toujours legal
+        b.seed_trou(trou, asked)
+        while not b.finished:
+            seat = b.turn
+            keep = b.can_keep_trou(seat)
+            choice = expert_bot.apply_bid(b, seat, hands[seat])
+            if keep:
+                want = expert_bot.trou_overbid(hands[seat], seat == trou["declarer"])
+                check("Trou garde sauf annonce retenue", choice == (expert_bot.KEEP_TROU if want is None else want))
+
+
+def test_raise_on_top_20261226():
+    """RAISE_ON_TOP : aucune relance ni misere de bot sous le contrat en tete (docs/mesures/relances-20261226.md)."""
+    from engine.bidding import bid_action_to_dict
+    under = {False: 0, True: 0}
+    try:
+        for on in (False, True):
+            expert_bot.set_bid_params({"RAISE_ON_TOP": on})
+            rng = random.Random(17)
+            for _ in range(1200):
+                hands = deal(rng)
+                b = Bidding(rng.randrange(4))
+                trou = detect_trou(hands)
+                if trou is not None:
+                    b.seed_trou(trou)
+                while not b.finished:
+                    seat = b.turn
+                    choice = expert_bot.apply_bid(b, seat, hands[seat])
+                    raised = isinstance(choice, tuple) or bid_action_to_dict(choice)["action"] in ("raise", "misere")
+                    under[on] += raised and b._is_dominated(b.lie_contract_index[seat])
+    finally:
+        expert_bot.set_bid_params({})
+    check("corrige : aucune sous le contrat en tete", under[True] == 0)
+    check("le test voit le defaut sans la correction", under[False] > 0)
+
+
 def main():
-    for t in (test_hand_evaluation, test_bot_bidding_always_legal, test_hybrid_bidder_legal_and_guarded, test_user_bid_rules_20261027, test_no_short_emballage_20261030, test_act1_backs_player_20261122,
+    for t in (test_raise_on_top_20261226, test_trou_overbid_20261226, test_hand_evaluation, test_bot_bidding_always_legal, test_hybrid_bidder_legal_and_guarded, test_user_bid_rules_20261027, test_no_short_emballage_20261030, test_act1_backs_player_20261122,
               test_bot_play_legal_all_families_and_no_cheating, test_team_trump_rules_20261023, test_keep_trumps_vs_void_20261030):
         t()
         print("ok  %s" % t.__name__, flush=True)
