@@ -79,7 +79,7 @@ def bid(hands, dealer, trou, force=None, low=None):
             choice, force = force[1], None
         else:
             e = expert_bot.choose_bid(b, seat, hands[seat])
-            choice = game_ai.bid_route.route(e, game_ai.BIDDER.decide(b, seat, hands[seat]), hands[seat])
+            choice = game_ai.bid_route.route(e, game_ai.BIDDER.decide(b, seat, hands[seat]), hands[seat], bidding=b)
         if not expert_bot.apply_choice(b, seat, choice):
             raise AssertionError("enchere illegale %r siege %d" % (choice, seat))
         if low is not None and choice not in (ACTION_PASS, ACTION_WAIT) and not on_top(b, seat):

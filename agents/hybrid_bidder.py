@@ -142,8 +142,8 @@ class HybridBidder:
 
 def bot_choice_as_id(bidding, seat, choice):
     """Decision de l'ExpertBot (id, (RAISE_TO, niveau) ou (RAISE_KIND, misere)) -> id
-    d'action reseau. Un saut de negatif n'a pas d'id : ACTION_RAISE (le negatif suivant)
-    est le plus proche."""
+    d'action reseau. Un saut de negatif, ou de solo 6 a 8, n'a pas d'id : ACTION_RAISE (le
+    cran suivant) est le plus proche."""
     if not isinstance(choice, tuple):
         return choice
     if choice[0] == "raise_kind":
@@ -151,6 +151,6 @@ def bot_choice_as_id(bidding, seat, choice):
     from engine.bidding import RAISE_TO_LEVELS, _RAISE_TO_BASE
     level = choice[1]
     current = bidding.contracts[bidding.lie_contract_index[seat]]["level"]
-    if level < current + 2:
+    if level < current + 2 or level not in RAISE_TO_LEVELS:
         return ACTION_RAISE
     return _RAISE_TO_BASE + RAISE_TO_LEVELS.index(level)

@@ -82,7 +82,7 @@ def main():
                 seat = b.turn
                 e = expert_bot.choose_bid(b, seat, hands[seat])
                 n = ruled.decide(b, seat, hands[seat])
-                played = bid_route.route(e, n, hands[seat])
+                played = bid_route.route(e, n, hands[seat], bidding=b)
                 refused = refused or (played == e and bid_route.bid_label(n, False) == "emballer"
                                       and bid_route.bid_label(n) != bid_route.bid_label(e)
                                       and (bid_route.bid_label(e, False), "emballer") in bid_route.BID_ROUTE)

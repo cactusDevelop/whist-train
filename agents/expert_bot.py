@@ -145,8 +145,8 @@ RAISE_CAP = 9  # (tune 40411623914 ; 11 avant) niveau maximal atteint par relanc
 # 0 = ExpertBot exact). Bruit DETERMINISTE par situation (meme main + memes coups legaux -> meme erreur) : le duplicate tient.
 BID_SLIP = 0.0  # proba de se tromper d enchere : passe au lieu d annoncer, ou annonce bas niveau au lieu de passer
 PLAY_SLIP = 0.0  # proba de jouer une carte legale au hasard
-RAISE_ON_TOP = False  # relance / misere rejointe : toujours au-dessus du contrat en tete (docs/mesures/relances-20261226.md),
-# False tant que le jeu (whist_expert_bot.gd) n'a pas la meme regle
+RAISE_ON_TOP = True  # relance / misere rejointe : toujours au-dessus du contrat en tete (docs/mesures/relances-20261226.md) ;
+# whist-4-it 7f369ae1. False = ancienne regle (fixtures et parties d avant le 26/12)
 RAISE_MARGIN_AT = {}  # {("emballage", 9): 1, ("solo", 7): 1, ...} : relance vers ce niveau
 SOLO_MARGIN_AT = {}  # {8: 1} : solo d'entree a ce niveau
 # 12/11 (14e conseil) : regle STRUCTURELLE de releve. A la relance, les plis de cote estimes dans une couleur
