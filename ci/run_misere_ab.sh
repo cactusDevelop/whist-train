@@ -29,7 +29,9 @@ if [[ "${AB_PART:-}" == librebid_* ]]; then
   IFS=_ read -r _ START CRITIC ENTROPY HALF SEED <<< "$AB_PART"
   F="free_bid-${AB_PART#librebid_}.pt.enc"
   python -u scripts/test_free_bid.py
-  if gh release view checkpoint-latest --json assets -q '.assets[].name' | grep -qxF "$F"; then
+  # pas de tube vers grep -q : il coupe gh, et pipefail fait alors croire que l'etat n'existe pas (graine 2 repartie de zero, 27/12)
+  ASSETS=$(gh release view checkpoint-latest --json assets -q '.assets[].name')
+  if grep -qxF "$F" <<< "$ASSETS"; then
     gh release download checkpoint-latest -p "$F" -D .
     openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in "$F" -out free_bid.pt
   fi
