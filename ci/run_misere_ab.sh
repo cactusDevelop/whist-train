@@ -23,12 +23,24 @@ if [[ "${AB_PART:-}" == bluff_* ]]; then
   python -u scripts/bluff_ab.py --minutes "${FREE_MINUTES:-30}" --workers 4 --weights godot_weights_ingame --seed "${AB_PART#bluff_}"
   exit 0
 fi
-# part=librebid_<chaude|zero> : IA d'enchere libre (scripts/train_free_bid.py) ; reseau garde chiffre dans la release.
+# part=librebid_<chaude|zero>_<oracle|aveugle>_<entropie>_<demi-vie en donnes, 0 = constante>_<graine> : IA d'enchere libre
+# (scripts/train_free_bid.py). Etat complet chiffre dans la release, envoye meme si le script plante ; repris s'il existe.
 if [[ "${AB_PART:-}" == librebid_* ]]; then
-  START="${AB_PART#librebid_}"
-  python -u scripts/train_free_bid.py --minutes "${FREE_MINUTES:-45}" --workers 4 --weights godot_weights_ingame --start "$START" --out free_bid.pt
-  openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:STATE_KEY -in free_bid.pt -out "free_bid-$START.pt.enc"
-  gh release upload checkpoint-latest "free_bid-$START.pt.enc" --clobber
+  IFS=_ read -r _ START CRITIC ENTROPY HALF SEED <<< "$AB_PART"
+  F="free_bid-${AB_PART#librebid_}.pt.enc"
+  python -u scripts/test_free_bid.py
+  if gh release view checkpoint-latest --json assets -q '.assets[].name' | grep -qxF "$F"; then
+    gh release download checkpoint-latest -p "$F" -D .
+    openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in "$F" -out free_bid.pt
+  fi
+  keep() {
+    [ -f free_bid.pt ] || return 0
+    openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:STATE_KEY -in free_bid.pt -out "$F"
+    gh release upload checkpoint-latest "$F" --clobber
+  }
+  trap keep EXIT
+  python -u scripts/train_free_bid.py --minutes "${FREE_MINUTES:-60}" --workers 4 --weights godot_weights_ingame --out free_bid.pt \
+    --start "$START" --critic "$CRITIC" --entropy "$ENTROPY" --entropy-half "$HALF" --seed "$SEED"
   exit 0
 fi
 # A/B des regles de misere de l'ExpertBot (signalement 24/11 Petite Misere). Mesure seule.

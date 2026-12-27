@@ -4,11 +4,15 @@ garde-fou, ni recompense de bluff. Le jeu de la carte reste celui du jeu (ai_ins
 
 L'annonce est TIREE selon les probabilites du reseau, a l'entrainement comme a la mesure (l'argmax ne peut pas melanger,
 donc ni bluffer ni se mefier de facon imprevisible).
-Entree : observation d'enchere + qui a annonce quoi (ses proposition et contrat, par siege relatif), visible par le joueur.
-Tables : SELF_PLAY des donnes entre 4 copies de l'IA (toutes apprennent), sinon 1 ou 2 sieges IA contre les bots du jeu.
-Depart : --start chaude (reseau exporte, colonnes nouvelles nulles) ou zero (reseau neuf).
+Entree : observation d'enchere + toutes les annonces publiques de chaque siege relatif (visible par le joueur).
+Tables, un tiers chacune : 4 copies de l'IA (toutes apprennent) ; 1 ou 2 sieges IA contre une ancienne version ; 1 ou 2 sieges IA
+contre les bots du jeu.
+Avantage : --critic oracle = evaluateur qui voit les 4 mains, a l'entrainement seulement (la politique reste aveugle).
+Depart : --start chaude (reseau exporte, colonnes nouvelles nulles) ou zero (reseau neuf). Si --out existe, reprise complete
+(reseau, optimiseurs, evaluateur, anciennes versions, compteurs). Plan : docs/ia-enchere-libre-plan-20261227.md.
 
-Bilan (debut et fin, donnes fixes jamais vues a l'entrainement) : points de l'IA a un siege contre le bot du jeu a ce siege ;
+Bilan (debut et fin, donnes neuves a chaque bilan, communes a tous les reglages) : points de l'IA a un siege contre le bot du
+jeu a ce siege, sur 3 tables (EVAL_FIELDS, dont 2 profils jamais vus a l'entrainement) ;
 frequence de ses bluffs (Solo 6 a 5 plis ou moins sur un emballage 8 adverse) ; remontees de 8 a 9 sur un Solo 6, par plis
 surs ; gain d'un bluffeur force contre 3 IA (+2.26 contre 3 bots, docs/mesures/bluff-emballage9-20261227.md).
 
@@ -19,6 +23,7 @@ import argparse
 import collections
 import math
 import multiprocessing as mp
+import os
 import random
 import sys
 import time
@@ -27,13 +32,15 @@ sys.path.insert(0, ".")
 
 import torch
 
-from agents import bid_ppo, expert_bot, ppo
+from agents import bid_ppo, expert_bot, oracle_critic, ppo
+from agents.checkpoint_io import safe_save
 from agents.network import PolicyValueNet
 from engine.bidding import (
-    _RAISE_TO_BASE, ACTION_PASS, ACTION_RAISE, LADDER, NUM_BID_ACTIONS, Bidding, bid_action_to_dict, legal_action_ids_with_hand,
+    _MISERE_BASE, _RAISE_TO_BASE, ACTION_PASS, ACTION_RAISE, LADDER, MISERE_ORDER, NUM_BID_ACTIONS, Bidding, bid_action_to_dict, legal_action_ids_with_hand,
     negatives_above, observation,
 )
-from engine.cards import NUM_PLAYERS
+from engine.bid_summary import MAX_RANK
+from engine.cards import NUM_CARDS, NUM_PLAYERS
 from engine.trou import detect_trou
 from engine.whisted import deal_whisted, gather_played, is_jeu_blanc
 from scripts import ai_insights as game_ai
@@ -41,12 +48,14 @@ from scripts.bluff_ab import bluff_of, top_contract
 from scripts.expert_bid_ab import load_game_ai
 from scripts.raise_on_top_ab import points
 
-SELF_PLAY = 0.5
 ROUND_SECONDS = 20
-LR, ENTROPY, MINIBATCH = 3e-4, 0.01, 512
+LR, MINIBATCH = 3e-4, 512
+POOL_EVERY, POOL_MAX = 25, 20  # anciennes versions : une tous les 25 tours, 20 gardees au plus
+EVAL_FIELDS = ("expert", "joueur_0927", "bruite25")
 EVAL_SEED = 990_000_000
 KEYS = sorted(LADDER, key=LADDER.get)
-SEAT_DIM = 8 + len(KEYS)
+FLAGS = ("waited", "passed", "pass_parole", "raised")
+SEAT_DIM = 8 + len(KEYS) + 8 + 1 + len(FLAGS) + 4 + 2
 EXTRA_DIM = NUM_PLAYERS * SEAT_DIM
 
 
@@ -63,13 +72,19 @@ def full_observation(b, seat, hand):
             if c.get("suit") is not None:
                 block[4 + c["suit"]] = 1.0
             block[8 + KEYS.index(b._ladder_key(c))] = 1.0
+            block[-2] = float(c.get("spokesperson") == s)
+            block[-1] = float(bool(c.get("parole_pending")))
+        said, at = b.bid_summary[s], 8 + len(KEYS)
+        block[at:-2] = [float(x) for x in said["proposed"] + said["emballed"]] + [said["max_rank"] / MAX_RANK] + [
+            float(said[f]) for f in FLAGS] + [float(b.solo_only_suit[s] == x) for x in range(4)]
         out += block
     return out
 
 
 def legal_mask(b, seat, hand):
-    """Annonces permises par la regle : legales pour le moteur, et jamais sous le contrat en tete. Se coucher = garder le Trou
-    quand il est en tete."""
+    """Annonces offertes a un joueur humain (whist-4-it, bot_player.gd::offered_bid_actions) : legales pour le moteur, jamais
+    sous le contrat en tete, pas de proposition que plus personne ne peut emballer. Se coucher = garder le Trou quand il est
+    en tete. Lie a une misere : un id de misere = y monter directement (to_apply)."""
     ids = legal_action_ids_with_hand(b, seat, hand)
     ci = b.lie_contract_index[seat]
     target = None
@@ -83,12 +98,27 @@ def legal_mask(b, seat, hand):
             ok = c["level"] + 1 >= target if target is not None else expert_bot.misere_on_top(b, negatives_above(c["kind"])[0])
         elif a >= _RAISE_TO_BASE:
             ok = info["level"] >= target
+        elif info["action"] == "propose":
+            ok = b.emballage_entry_level(info["suit"]) is not None and any(
+                s != seat and b.active[s] and b.lie_contract_index[s] == -1 and b.solo_only_suit[s] is None for s in range(NUM_PLAYERS))
         else:
             ok = info["action"] != "misere" or expert_bot.misere_on_top(b, info["kind"])
         mask[a] = ok
+    if ci != -1 and b.contracts[ci]["type"] == "misere":
+        for i, kind in enumerate(MISERE_ORDER):
+            if kind in negatives_above(b.contracts[ci]["kind"])[1:] and b.can_raise_misere_to(seat, kind):
+                mask[_MISERE_BASE + i] = expert_bot.misere_on_top(b, kind)
     if b.can_keep_trou(seat):
         mask[ACTION_PASS] = True
     return mask
+
+
+def to_apply(b, seat, action):
+    info = bid_action_to_dict(action)
+    ci = b.lie_contract_index[seat]
+    if info["action"] == "misere" and ci != -1 and b.contracts[ci]["type"] == "misere":
+        return expert_bot.RAISE_KIND, info["kind"]
+    return action
 
 
 def new_net():
@@ -107,9 +137,22 @@ def warm_net():
     return net
 
 
-def auction(net, hands, dealer, trou, ai, steps=None, seen=None, forced=None, bluffs=None):
-    """ai : sieges de l'IA. steps[siege] : decisions a apprendre. seen : compteurs de comportement de l'IA. forced / bluffs :
-    comme scripts/bluff_ab.py (bluffeur impose, puis couche ; occasions de bluff relevees)."""
+def all_hands(hands, seat):
+    """4 x 52, siege relatif : ce que voit l'evaluateur, jamais la politique."""
+    x = torch.zeros(oracle_critic.ORACLE_DIM)
+    for rel in range(NUM_PLAYERS):
+        x[rel * NUM_CARDS + torch.tensor(hands[(seat + rel) % NUM_PLAYERS])] = 1.0
+    return x
+
+
+def bot_bid(b, seat, hand):
+    return game_ai.bid_route.route(expert_bot.choose_bid(b, seat, hand), game_ai.BIDDER.decide(b, seat, hand), hand, bidding=b)
+
+
+def auction(ai, hands, dealer, trou, steps=None, seen=None, forced=None, bluffs=None, plain=None):
+    """ai : {siege: reseau}, les autres sieges sont des bots. steps[siege] : decisions a apprendre. seen : compteurs de
+    comportement de l'IA. forced / bluffs : comme scripts/bluff_ab.py (bluffeur impose, puis couche ; occasions relevees).
+    plain : siege tenu par le bot du jeu, quel que soit le profil actif de la table."""
     b = Bidding(dealer)
     if trou is not None:
         members = (trou["declarer"], trou["partner"])
@@ -124,14 +167,19 @@ def auction(net, hands, dealer, trou, ai, steps=None, seen=None, forced=None, bl
             mask = legal_mask(b, seat, hand)
             obs = torch.tensor(full_observation(b, seat, hand), dtype=torch.float32)
             with torch.no_grad():
-                choice, logp, value = net.act(obs, mask)
-            if steps is not None:
-                steps[seat].append((obs, mask, choice, logp, value, None, 0.0))
+                action, logp, value = ai[seat].act(obs, mask)
+            choice = to_apply(b, seat, action)
+            if steps is not None and seat in steps:
+                steps[seat].append((obs, mask, action, logp, value))
             if seen is not None:
-                record(seen, b, seat, hand, choice)
+                record(seen, b, seat, hand, action)
+        elif seat == plain:
+            field = {k: getattr(expert_bot, k) for k in expert_bot._BID_DEFAULTS}
+            expert_bot.set_bid_params({})
+            choice = bot_bid(b, seat, hand)
+            expert_bot.set_bid_params(field)
         else:
-            choice = game_ai.bid_route.route(expert_bot.choose_bid(b, seat, hand), game_ai.BIDDER.decide(b, seat, hand),
-                                             hand, bidding=b)
+            choice = bot_bid(b, seat, hand)
         if choice == ACTION_PASS and (bluffs is not None or forced is not None and seat == forced[0] and not bluffed):
             option = bluff_of(b, seat, hand)
             if option is not None and bluffs is not None:
@@ -182,49 +230,86 @@ def load(state):
     return net
 
 
+def pick_table(rng, net, past):
+    """-> ({siege: reseau}, sieges qui apprennent)."""
+    kind = rng.random()
+    if kind < 1 / 3:
+        return {s: net for s in range(NUM_PLAYERS)}, range(NUM_PLAYERS)
+    learners = rng.sample(range(NUM_PLAYERS), rng.choice((1, 2)))
+    if kind < 2 / 3 and past is not None:
+        return {s: net if s in learners else past for s in range(NUM_PLAYERS)}, learners
+    return {s: net for s in learners}, learners
+
+
 def collect(args):
-    state, seed, seconds = args
+    state, past_state, seed, seconds = args
     net, rng = load(state), random.Random(seed)
+    past = load(past_state) if past_state is not None else None
     torch.manual_seed(seed)
-    buffer, n = bid_ppo.new_buffer(), 0
+    rows, n = {k: [] for k in ("obs", "mask", "hands", "action", "logp", "value", "ret", "last")}, 0
     source = deals(rng)
     item, end = next(source), time.time() + seconds
     while time.time() < end:
         hands, dealer, trou = item
-        ai = range(NUM_PLAYERS) if rng.random() < SELF_PLAY else rng.sample(range(NUM_PLAYERS), rng.choice((1, 2)))
-        steps = {s: [] for s in ai}
-        b = auction(net, hands, dealer, trou, set(ai), steps)
+        ai, learners = pick_table(rng, net, past)
+        steps = {s: [] for s in learners}
+        b = auction(ai, hands, dealer, trou, steps)
         pts, game = points(b, hands, dealer)
-        for s in ai:
-            bid_ppo.record_seat(buffer, steps[s], pts[s])
+        for s in learners:
+            cards = all_hands(hands, s)
+            for i, (obs, mask, action, logp, value) in enumerate(steps[s]):
+                for k, v in zip(rows, (obs, mask, cards, action, logp, value, pts[s], i == len(steps[s]) - 1)):
+                    rows[k].append(v)
         n += 1
         item = source.send(next_pack(b, game, dealer))
-    packed = {k: torch.stack(buffer[k]) for k in ("obs", "mask")}
-    packed.update(logp=torch.stack(buffer["logp"]), action=buffer["action"], ret=buffer["ret"], adv=buffer["adv"])
-    return n, {k: (v.numpy() if hasattr(v, "numpy") else v) for k, v in packed.items()}
+    return n, {k: (torch.stack(v) if torch.is_tensor(v[0]) else torch.tensor(v)).numpy() for k, v in rows.items()}
+
+
+def advantages(ret, last, values):
+    """GAE par siege et par donne (decisions consecutives, close par `last`) ; points a la derniere decision."""
+    out, running = [0.0] * len(ret), 0.0
+    for t in reversed(range(len(ret))):
+        if last[t]:
+            running = ret[t] - values[t]
+        else:
+            running = values[t + 1] - values[t] + bid_ppo.GAE_LAMBDA * running
+        out[t] = running
+    return out
+
+
+def same_auction(a, b):
+    """Meme jeu de la carte ensuite (deterministe) : inutile de le rejouer."""
+    return a.general_pass == b.general_pass and a.locked_contract == b.locked_contract and a.bid_summary == b.bid_summary
 
 
 def evaluate(args):
     state, seed, seconds = args
     net, rng = load(state), random.Random(seed)
     torch.manual_seed(seed)
-    out = {"gain": [], "bluffeur": [], "bots": collections.Counter(), "entre elles": collections.Counter()}
-    source = deals(rng)
-    item, end = next(source), time.time() + seconds
-    while time.time() < end:
-        hands, dealer, trou = item
-        ref_b = auction(net, hands, dealer, trou, set())
-        ref, game = points(ref_b, hands, dealer)
-        seat = rng.randrange(NUM_PLAYERS)
-        pts = points(auction(net, hands, dealer, trou, {seat}, seen=out["bots"]), hands, dealer)[0]
-        out["gain"].append(pts[seat] - ref[seat])
-        auction(net, hands, dealer, trou, set(range(NUM_PLAYERS)), seen=out["entre elles"])
-        others, bluffs = set(range(NUM_PLAYERS)) - {seat}, {}
-        base = auction(net, hands, dealer, trou, others, bluffs=bluffs)
-        if seat in bluffs:
-            forced = auction(net, hands, dealer, trou, others, forced=(seat, bluffs[seat][0]))
-            out["bluffeur"].append(points(forced, hands, dealer)[0][seat] - points(base, hands, dealer)[0][seat])
-        item = source.send(next_pack(ref_b, game, dealer))
+    out = {"gain": {f: [] for f in EVAL_FIELDS}, "bluffeur": [], "bots": collections.Counter(), "entre elles": collections.Counter()}
+    for field in EVAL_FIELDS:
+        expert_bot.set_bid_params(expert_bot.PROFILES[field])
+        source = deals(rng)
+        item, end = next(source), time.time() + seconds / len(EVAL_FIELDS)
+        while time.time() < end:
+            hands, dealer, trou = item
+            seat = rng.randrange(NUM_PLAYERS)
+            ref_b = auction({}, hands, dealer, trou, plain=seat)
+            ref, game = points(ref_b, hands, dealer)
+            b = auction({seat: net}, hands, dealer, trou, seen=out["bots"] if field == "expert" else None)
+            out["gain"][field].append(0.0 if same_auction(b, ref_b) else points(b, hands, dealer)[0][seat] - ref[seat])
+            if field == "expert":
+                auction({s: net for s in range(NUM_PLAYERS)}, hands, dealer, trou, seen=out["entre elles"])
+                others, bluffs = {s: net for s in range(NUM_PLAYERS) if s != seat}, {}
+                draw = rng.randrange(2 ** 31)  # memes tirages dans les deux encheres : identiques jusqu'au bluff
+                torch.manual_seed(draw)
+                base = auction(others, hands, dealer, trou, bluffs=bluffs)
+                if seat in bluffs:
+                    torch.manual_seed(draw)
+                    forced = auction(others, hands, dealer, trou, forced=(seat, bluffs[seat][0]))
+                    out["bluffeur"].append(points(forced, hands, dealer)[0][seat] - points(base, hands, dealer)[0][seat])
+            item = source.send(next_pack(ref_b, game, dealer))
+    expert_bot.set_bid_params({})
     return out
 
 
@@ -235,10 +320,11 @@ def mean(xs):
     return "%+.3f +-%.3f (n %d)" % (m, math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1) / len(xs)), len(xs))
 
 
-def bilan(pool, workers, net, name, seconds):
-    parts = pool.map(evaluate, [(net.state_dict(), EVAL_SEED + i, seconds) for i in range(workers)])
+def bilan(pool, workers, net, name, seconds, number):
+    parts = pool.map(evaluate, [(net.state_dict(), EVAL_SEED + number * 100 + i, seconds) for i in range(workers)])
     print("=== BILAN %s ===" % name)
-    print("  IA a un siege, contre le bot du jeu a ce siege (points/donne) :", mean([x for p in parts for x in p["gain"]]))
+    for f in EVAL_FIELDS:
+        print("  IA a un siege, contre le bot du jeu a ce siege, table %s (points/donne) :" % f, mean([x for p in parts for x in p["gain"][f]]))
     print("  bluffeur force contre 3 IA (contre 3 bots : +2.26) :", mean([x for p in parts for x in p["bluffeur"]]))
     for table in ("bots", "entre elles"):
         c = sum((p[table] for p in parts), collections.Counter())
@@ -256,32 +342,68 @@ def main():
     p.add_argument("--start", choices=("chaude", "zero"), default="zero")
     p.add_argument("--out", default="free_bid.pt")
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--critic", choices=("oracle", "aveugle"), default="oracle")
+    p.add_argument("--entropy", type=float, default=0.05)
+    p.add_argument("--entropy-half", type=float, default=0, help="donnes pour diviser l'entropie par 2 (0 = constante)")
     a = p.parse_args()
     end = time.time() + 60 * a.minutes
     load_game_ai(a.weights)
     torch.manual_seed(a.seed)
     net = warm_net() if a.start == "chaude" else new_net()
-    opt = torch.optim.Adam(net.parameters(), lr=LR)
+    critic = oracle_critic.OracleCritic(net.trunk[0].in_features)
+    opt, critic_opt = torch.optim.Adam(net.parameters(), lr=LR), torch.optim.Adam(critic.parameters(), lr=oracle_critic.LR)
+    past, total, rounds, bilans = [], 0, 0, 0
+    if os.path.exists(a.out):
+        ck = torch.load(a.out, map_location="cpu")
+        net.load_state_dict(ck["net"])
+        critic.load_state_dict(ck["critic"])
+        opt.load_state_dict(ck["optimizer"])
+        critic_opt.load_state_dict(ck["critic_optimizer"])
+        torch.set_rng_state(ck["rng"])
+        past, total, rounds, bilans = ck["past"], ck["deals"], ck["rounds"], ck["bilans"]
+        print("reprise : %d donnes, %d tours, %d anciennes versions" % (total, rounds, len(past)), flush=True)
+
+    def save():
+        safe_save({"net": net.state_dict(), "optimizer": opt.state_dict(), "critic": critic.state_dict(),
+                   "critic_optimizer": critic_opt.state_dict(), "rng": torch.get_rng_state(), "past": past, "deals": total,
+                   "rounds": rounds, "bilans": bilans, "args": vars(a)}, a.out)
+
     eval_s = 60 * a.minutes / 10
     context = mp.get_context("fork" if sys.platform != "win32" else "spawn")
     # shortcut: sous Windows, un seul processus (essai) ; passer a fork des que l'entrainement tourne sous Linux
     pool = context.Pool(a.workers) if sys.platform != "win32" else type("Seq", (), {"map": staticmethod(lambda f, xs: [f(x) for x in xs])})
-    bilan(pool, a.workers, net, "depart (%s)" % a.start, eval_s)
-    total, rounds = 0, 0
+    if not rounds:
+        bilan(pool, a.workers, net, "depart (%s)" % a.start, eval_s, bilans)
+        bilans += 1
     while time.time() < end - eval_s - 1.5 * ROUND_SECONDS:
+        rng = random.Random(a.seed * 10_000_000 + rounds)
+        if rounds % POOL_EVERY == 0:
+            if len(past) == POOL_MAX:
+                past.pop(rng.randrange(1, POOL_MAX - 1))
+            past.append({k: v.clone() for k, v in net.state_dict().items()})
         rounds += 1
-        parts = pool.map(collect, [(net.state_dict(), a.seed * 10_000_000 + rounds * 100 + i, min(ROUND_SECONDS, eval_s))
-                                   for i in range(a.workers)])
+        parts = pool.map(collect, [(net.state_dict(), rng.choice(past), a.seed * 10_000_000 + rounds * 100 + i,
+                                    min(ROUND_SECONDS, eval_s)) for i in range(a.workers)])
         total += sum(n for n, _ in parts)
-        cat = {k: [x for _, d in parts for x in (torch.from_numpy(d[k]) if hasattr(d[k], "shape") else d[k])] for k in parts[0][1]}
+        cat = {k: torch.cat([torch.from_numpy(d[k]) for _, d in parts]) for k in parts[0][1]}
         torch.set_num_threads(a.workers)
-        s = ppo.update(net, opt, cat["obs"], cat["mask"], cat["action"], cat["logp"], cat["ret"], cat["adv"],
-                       return_scale=bid_ppo.RETURN_SCALE, minibatch_size=MINIBATCH, entropy_coef=ENTROPY)
-        torch.save({"net": net.state_dict(), "optimizer": opt.state_dict(), "deals": total}, a.out)
+        ret, seen = cat["ret"].tolist(), torch.cat([cat["obs"], cat["hands"]], dim=1)
+        with torch.no_grad():
+            values = (critic(seen) if a.critic == "oracle" else cat["value"]) * bid_ppo.RETURN_SCALE
+        adv = advantages(ret, cat["last"].tolist(), values.tolist())
+        explained = 1 - float((cat["ret"] - values).var() / cat["ret"].var())
+        entropy_coef = a.entropy / (1 + total / a.entropy_half) if a.entropy_half else a.entropy
+        s = ppo.update(net, opt, list(cat["obs"]), list(cat["mask"]), cat["action"].tolist(), list(cat["logp"]), ret, adv,
+                       return_scale=bid_ppo.RETURN_SCALE, minibatch_size=MINIBATCH, entropy_coef=entropy_coef)
+        if a.critic == "oracle":  # apres les avantages : l'evaluateur ne note jamais des donnes qu'il vient d'apprendre
+            oracle_critic.update(critic, critic_opt, list(seen), ret, bid_ppo.RETURN_SCALE)
+        save()
         if rounds % 5 == 1:
-            print("tour %d : %d donnes, %d decisions, entropie %.3f, valeur %.3f" % (
-                rounds, total, len(cat["action"]), s["entropy"], s["value_loss"]), flush=True)
-    bilan(pool, a.workers, net, "fin (%s, %d donnes)" % (a.start, total), eval_s)
+            print("tour %d : %d donnes, %d decisions, entropie %.3f (coef %.4f), part des points expliquee %.2f" % (
+                rounds, total, len(ret), s["entropy"], entropy_coef, explained), flush=True)
+    bilans += 1
+    save()  # avant le bilan : un plantage de mesure ne perd rien
+    bilan(pool, a.workers, net, "fin (%s, %d donnes)" % (a.start, total), eval_s, bilans - 1)
     print("FREE_BID_DONE")
 
 
