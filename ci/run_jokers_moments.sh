@@ -32,7 +32,7 @@ if [ "${AB_PART:-}" = vs_heur_c ] || [ "${AB_PART:-}" = vs_heur_d ]; then
 fi
 # 26/12 (b0f7) : l'etat jokers porte l'iteration -1 = copie de l'iter 38 (demarrage a chaud du 25/12).
 # Ces mesures ne valent que pour les poids de l'iter 38 exportee : refus si l'empreinte des poids differe.
-case "${AB_PART:-}" in vs_heur_[e-h]|maudits|lot3_[ab]|"") CHECK38=1 ;; *) CHECK38= ;; esac
+case "${AB_PART:-}" in vs_heur_[e-h]|maudits|fantome|lot3_[ab]|"") CHECK38=1 ;; *) CHECK38= ;; esac
 if [ -n "$CHECK38" ]; then
   python - <<'PY'
 import hashlib, torch
@@ -61,6 +61,11 @@ case "${AB_PART:-}" in
   maudits)
     python -u scripts/curse_ab.py --minutes "$M" --workers 4 --seed 160000000
     gh release upload checkpoint-latest curse_ab.json curse_ab.md --clobber
+    exit 0 ;;
+  fantome)
+    # 27/12 (5beb, docs/mesures/fantome-5beb-20261227.md, critere ecrit avant) : Joueur Fantome refait seul
+    python -u scripts/curse_ab.py --minutes "$M" --workers 4 --seed 190000000 --ids joueur_fantome2 --out fantome_ab
+    gh release upload checkpoint-latest fantome_ab.json fantome_ab.md --clobber
     exit 0 ;;
   lot3_a|lot3_b)
     S=170000000; [ "$AB_PART" = lot3_b ] && S=180000000

@@ -1306,21 +1306,34 @@ def skill_d6eb_tests():
     s.doubling = True
     s.start_hand()
     oks.append(check("brimborion2 : rendu apres une passe generale", (s.doubling, s.double_used), (False, False)))
-    # Le Joueur Fantome
-    mine = {"type": "emballage", "level": 8, "suit": H, "declarer": 0, "partner": 2}
-    boss = {"type": "solo", "level": 11, "suit": H, "declarer": 2}
-    misere = {"type": "misere", "kind": "grande", "declarers": [0]}
-
-    def counted(jid, contract, done, winner):
-        s, r, h = lot3([["AS"], ["KS"], ["4S"], ["6S"]], contract=contract)
-        r.game.trick_count = done
-        r.curses = [J.make_effect(jid, 0)]
-        return r.trick_value(winner, [(winner, ids("AS")[0])])
-    oks.append(check("fantome2 : 4e pli nul pour son camp seul", [counted("joueur_fantome2", mine, 3, w) for w in (0, 2, 1, 3)], [0, 0, 1, 1]))
-    oks.append(check("fantome2 : le 5e compte", [counted("joueur_fantome2", mine, 4, w) for w in (0, 1)], [1, 1]))
-    oks.append(check("fantome2 : les plis du boss comptent, pas avec l'ancien",
-                     [counted(j, boss, 3, 2) for j in ("joueur_fantome2", "joueur_fantome")], [1, 0]))
-    oks.append(check("fantome2 : pas un cadeau en misere", counted("joueur_fantome2", misere, 3, 0), 1))
+    # Le Joueur Fantome (5beb, whist-4-it edf07f7b)
+    s, r, h = lot3([["AS"], ["KS"], ["4S"], ["6S"]], ["complice2", "kermesse", "zero"], ["bluff"] * 3)
+    oks.append(check("fantome2 : sans lui une defausse paie", s.discard_gain(0, "zero"), 1))
+    r.curses = [J.make_effect("joueur_fantome2", 0)]
+    oks.append(check("fantome2 : ses defausses ne paient plus, celles des autres si", [s.discard_gain(0, "zero"), s.discard_gain(1, "zero")], [0, 1]))
+    oks.append(check("fantome2 : La Consigne non plus, due ou recyclee", [s.discard_gain(0, "consigne"), s._discard_extra(0, "consigne")], [0, 0]))
+    r.game.trick_count = 3
+    oks.append(check("fantome2 : ni pioche en plus ni pli nul", [r.draw_bonus(0), r.trick_value(0, [(0, ids("AS")[0])])], [0, 1]))
+    r.game.trick_count = 0
+    throw(s, r, h, "complice2")
+    throw(s, r, h, "kermesse")
+    oks.append(check("fantome2 : le premier joue est retenu", s.first_cast[0], "complice2"))
+    s.end_hand()
+    s.start_hand()
+    oks.append(check("fantome2 : il revient en plus de la pioche",
+                     [s.joker_hand[0].count("complice2"), s.joker_hand[0].count("kermesse"), len(s.joker_hand[0])], [1, 0, 4]))
+    oks.append(check("fantome2 : une seule fois", [(s.discard[0] + s.draw_pile[0]).count("complice2"), s.first_cast[0]], [0, ""]))
+    s.first_cast[0] = "miroir2"
+    s.end_hand()
+    s.start_hand()
+    oks.append(check("fantome2 : rien s'il a quitte le deck", s.joker_hand[0].count("miroir2"), 0))
+    s, r, h = lot3([["AS"], ["KS"], ["4S"], ["6S"]], ["zero", "kermesse"])
+    s.spend(0, "zero", free=True)
+    s.spend(0, "kermesse")
+    oks.append(check("fantome2 : un joker lance gratuitement ne compte pas", s.first_cast[0], "kermesse"))
+    s.end_hand()
+    s.start_hand()
+    oks.append(check("fantome2 : sans le maudit, rien ne revient", len(s.joker_hand[0]) <= J.DRAW_PER_HAND, True))
     # matchs complets
     casts, doubled = {}, 0
     rng = random.Random(27)

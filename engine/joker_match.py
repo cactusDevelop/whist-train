@@ -187,7 +187,7 @@ class Match:
                     self.state.adapt(seat, J.DEFENCE[contract["type"]])
             self.rules.on_contract(contract)  # Rachat
             self.hands_dealt += 1
-            self.rules.last_hand = self.hands_dealt >= HANDS_PER_MATCH
+            self.rules.last_hand = self.hands_dealt >= self.config.get("max_hands", HANDS_PER_MATCH)
             game = dispatch_play_phase2(contract, hands, dealer, bid_summary, whisted)
             self.rules.bind(game, contract)
             self.rules.scorer = base_score

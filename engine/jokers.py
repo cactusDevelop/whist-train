@@ -30,7 +30,7 @@ import random
 
 from engine.cards import NUM_PLAYERS, legal_plays, suit_of, rank_of, trick_winner as classic_trick_winner
 
-JOKER_SPEC_HASH = "d6eb8e320cc5cb08"  # d6eb : lot 3 du 27/12, 9 recycles (BALANCE5_REPLACED) + 4 nouveaux (BALANCE5_NEW), whist-4-it 609d754e, jamais tenus par les bots ; b0f7 : le bouclier de La Carte Maitresse garde la carte de son proprietaire, meme sous Manche Truquee (whist-4-it 9dd03dfb) ; cc0e : lot 2 du jeu de skill 26/12, 3 recycles (BALANCE4_REPLACED) + carte_maitresse (whist-4-it 80b78faa), jamais lances par les bots ; 1886 : equilibrage 25/12, 9 jokers recycles (BALANCE3_REPLACED, whist-4-it lot-jokers-refonte), jamais lances par les bots ; 55dc : le Moine montre 2 cartes (RogueBosses.shown_cards, whist-4-it 3930709, 02/12), affichage humain seul ; 3fed : Fumee de Pipe recyclee (fumee_de_pipe2, BALANCE2_REPLACED, whist-4-it fe40498) ; 55e9 : equilibrage 15/11 -- Double Valet 2 ⚡, Lune Noire 1 ⚡, Beau Valet / Meche Courte / Defausse Discrete recycles (BALANCE_REPLACED, whist-4-it) ; 0e9a : sous Inversion/Traitre, une coupe -> le plus faible atout gagne (whist-4-it 1.2.18) ; f165 : garde defausse vide de La Peche2 (whist-4-it) ; acb9 : La Peche au choix (la_peche2), un joker gratuit relance dans la donne coute 1 (whist-4-it 9f25355) ; 473e : grille revue sur la mesure 22d8 (whist-4-it bbb9a97) ; 22d8 : 2 ⚡ par donne sous dominion (3 hors dominion) ; 8ebd : grille G2 raretes/couts (mesure des moments utiles 515d) ; fc90 : defausse due d'un sort de Feu de Paille2 payee apres lui (bots compris) ; 515d : pas de remelange en cours de donne (dominion) ; ee3a : bot_spares joueur
+JOKER_SPEC_HASH = "5bebe39ba4e26439"  # 5beb : Le Joueur Fantome refait (joueur_fantome2, whist-4-it edf07f7b), joueur seulement ; d6eb : lot 3 du 27/12, 9 recycles (BALANCE5_REPLACED) + 4 nouveaux (BALANCE5_NEW), whist-4-it 609d754e, jamais tenus par les bots ; b0f7 : le bouclier de La Carte Maitresse garde la carte de son proprietaire, meme sous Manche Truquee (whist-4-it 9dd03dfb) ; cc0e : lot 2 du jeu de skill 26/12, 3 recycles (BALANCE4_REPLACED) + carte_maitresse (whist-4-it 80b78faa), jamais lances par les bots ; 1886 : equilibrage 25/12, 9 jokers recycles (BALANCE3_REPLACED, whist-4-it lot-jokers-refonte), jamais lances par les bots ; 55dc : le Moine montre 2 cartes (RogueBosses.shown_cards, whist-4-it 3930709, 02/12), affichage humain seul ; 3fed : Fumee de Pipe recyclee (fumee_de_pipe2, BALANCE2_REPLACED, whist-4-it fe40498) ; 55e9 : equilibrage 15/11 -- Double Valet 2 ⚡, Lune Noire 1 ⚡, Beau Valet / Meche Courte / Defausse Discrete recycles (BALANCE_REPLACED, whist-4-it) ; 0e9a : sous Inversion/Traitre, une coupe -> le plus faible atout gagne (whist-4-it 1.2.18) ; f165 : garde defausse vide de La Peche2 (whist-4-it) ; acb9 : La Peche au choix (la_peche2), un joker gratuit relance dans la donne coute 1 (whist-4-it 9f25355) ; 473e : grille revue sur la mesure 22d8 (whist-4-it bbb9a97) ; 22d8 : 2 ⚡ par donne sous dominion (3 hors dominion) ; 8ebd : grille G2 raretes/couts (mesure des moments utiles 515d) ; fc90 : defausse due d'un sort de Feu de Paille2 payee apres lui (bots compris) ; 515d : pas de remelange en cours de donne (dominion) ; ee3a : bot_spares joueur
 # a76f (whist-4-it, 06/11) : 12 jokers recycles « a la Dominion » (DOMINION_REPLACED), choix en attente
 # (MatchState.choices / bot_picks), sort gratuit (cast_free), Complice2 rejoue le sort -> regles changees.
 # Empreintes dont les REGLES sont identiques a JOKER_SPEC_HASH (changement de
@@ -696,6 +696,12 @@ class Effect:
 
     def draw_bonus(self):
         return 0
+
+    def returns_first_cast(self):
+        return False
+
+    def unpaid_discards(self):
+        return False
 
     def returns_owed(self):
         """Jokers que le proprietaire remet sous sa pioche apres avoir pioche (Le Patron)."""
@@ -1417,11 +1423,13 @@ class JoueurFantome(Curse):
         return rules.game.trick_count % 4 == 3
 
 
-class JoueurFantome2(JoueurFantome):
-    """Seul le camp du proprietaire paie la dette ; jamais en misere (un pli qui ne compte pas y est un cadeau)."""
-    def voids_trick(self, rules, winner):
-        return (super().voids_trick(rules, winner) and "declarers" not in rules.contract
-                and not rules.is_opponent(self.owner, winner))
+class JoueurFantome2(Curse):
+    """5beb : son premier joker paye de la donne revient a la suivante ; ses defausses ne paient plus. Tout est dans MatchState."""
+    def returns_first_cast(self):
+        return True
+
+    def unpaid_discards(self):
+        return True
 
 
 class MancheTruquee(Effect):
@@ -2827,6 +2835,7 @@ class MatchState:
         self.debts = [0] * NUM_PLAYERS  # 6483 : ⚡ dus (L'Ardoise)
         self.kept = [""] * NUM_PLAYERS  # 6483 : joker garde (Poche Interieure)
         self.last_spell = [""] * NUM_PLAYERS  # 6483 : dernier sort paye, Refrain a part
+        self.first_cast = [""] * NUM_PLAYERS  # 5beb : premier joker paye de la donne (Le Joueur Fantome le rend)
         # a76f : par joueur, le choix qu'un joker a laisse ouvert ({} = aucun) ; ceux d'un bot sont
         # faits aussitot (bot_picks). Joueur simule = RogueAutopilot : bot_picks juste apres le paiement.
         self.choices = [{} for _ in range(NUM_PLAYERS)]
@@ -2883,6 +2892,7 @@ class MatchState:
         if self.doubling:  # declare sur une passe generale : rendu
             self.doubling = self.double_used = False
         for seat in range(NUM_PLAYERS):
+            self._give_back_first(seat)
             malus = self.next_hand_malus + self.energy_malus if seat == PLAYER else 0
             base = self.energy_per_hand(seat)
             opening = max(base, min(CARRY_MAX, base + self.carried[seat]))
@@ -2901,9 +2911,21 @@ class MatchState:
         self.debts = [0] * NUM_PLAYERS
         self.kept = [""] * NUM_PLAYERS
         self.last_spell = [""] * NUM_PLAYERS
+        self.first_cast = [""] * NUM_PLAYERS
         self.choices = [{} for _ in range(NUM_PLAYERS)]
         self.recycled = []
         self._owe_returns()
+
+    def _give_back_first(self, seat):
+        """Le Joueur Fantome, avant la pioche : depuis la defausse, sinon la pioche ; rien s'il a quitte le deck."""
+        jid = self.first_cast[seat]
+        if jid == "" or self.rules is None or not self.rules.returns_first_cast(seat):
+            return
+        for pile in (self.discard[seat], self.draw_pile[seat]):
+            if jid in pile:
+                del pile[len(pile) - 1 - pile[::-1].index(jid)]
+                self._take(seat, jid)
+                return
 
     def _owe_returns(self):
         """Le Patron ne laisse jamais une donne sous sa pioche habituelle (deck mince).
@@ -3008,7 +3030,7 @@ class MatchState:
         if self.to_return[seat] > 0:
             return 0
         extra = self._discard_extra(seat, jid)
-        if self.to_discard[seat] > 0 or (seat == PLAYER and self.dry_hand):
+        if self.to_discard[seat] > 0 or self._unpaid(seat):
             return extra
         if make_effect(jid, seat).discard_energy() > 0:
             return extra
@@ -3016,9 +3038,12 @@ class MatchState:
             return extra
         return DISCARD_GAIN + extra
 
+    def _unpaid(self, seat):
+        return (seat == PLAYER and self.dry_hand) or (self.rules is not None and self.rules.unpaid_discards(seat))
+
     def _discard_extra(self, seat, jid):
         """Ce que les jokers ajoutent quand `jid` quitte la main, du ou non (La Consigne, Cendrier)."""
-        if seat == PLAYER and self.dry_hand:
+        if self._unpaid(seat):
             return 0
         return make_effect(jid, seat).discard_energy() + (self.rules.discard_bonus(seat, jid) if self.rules is not None else 0)
 
@@ -3100,6 +3125,8 @@ class MatchState:
         self.energy[seat] -= 0 if free else self.cost_of(seat, jid)
         self.played_this_hand[seat] += 1
         self.cast_ids[seat].append(jid)
+        if self.first_cast[seat] == "" and not free:
+            self.first_cast[seat] = jid
         self.joker_hand[seat].remove(jid)
         # 4a38 : un sort rendu par Refrain (emprunte exclu) reste le seul cas ; boucle gratuite fermee
         if jtype(jid) == "sort" and base_id(jid) != "refrain" and jid not in self.borrowed[seat]:
@@ -3782,6 +3809,12 @@ class JokerRules:
 
     def draw_bonus(self, seat):
         return sum(e.draw_bonus() for e in self.curses if e.owner == seat)
+
+    def returns_first_cast(self, seat):
+        return any(e.owner == seat and e.returns_first_cast() for e in self.curses)
+
+    def unpaid_discards(self, seat):
+        return any(e.owner == seat and e.unpaid_discards() for e in self.curses)
 
     def returns_owed(self, seat):
         return sum(e.returns_owed() for e in self.curses if e.owner == seat)
