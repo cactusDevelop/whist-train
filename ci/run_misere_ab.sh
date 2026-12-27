@@ -23,6 +23,14 @@ if [[ "${AB_PART:-}" == bluff_* ]]; then
   python -u scripts/bluff_ab.py --minutes "${FREE_MINUTES:-30}" --workers 4 --weights godot_weights_ingame --seed "${AB_PART#bluff_}"
   exit 0
 fi
+# part=librebid_<chaude|zero> : IA d'enchere libre (scripts/train_free_bid.py) ; reseau garde chiffre dans la release.
+if [[ "${AB_PART:-}" == librebid_* ]]; then
+  START="${AB_PART#librebid_}"
+  python -u scripts/train_free_bid.py --minutes "${FREE_MINUTES:-45}" --workers 4 --weights godot_weights_ingame --start "$START" --out free_bid.pt
+  openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:STATE_KEY -in free_bid.pt -out "free_bid-$START.pt.enc"
+  gh release upload checkpoint-latest "free_bid-$START.pt.enc" --clobber
+  exit 0
+fi
 # A/B des regles de misere de l'ExpertBot (signalement 24/11 Petite Misere). Mesure seule.
 # Input minutes = duree ; input part = graine (vide = principale). Chaine (meme graine + 7) tant que
 # ci/misere_ab_stop_at (UTC) laisse >= 60 min ; duree = min(330, temps restant - 15).
