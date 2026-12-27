@@ -23,6 +23,14 @@ if [[ "${AB_PART:-}" == bluff_* ]]; then
   python -u scripts/bluff_ab.py --minutes "${FREE_MINUTES:-30}" --workers 4 --weights godot_weights_ingame --seed "${AB_PART#bluff_}"
   exit 0
 fi
+# part=bluffia_<etat> : bluffeur force contre l'IA libre (scripts/bluff_vs_ai.py) ; etat = free_bid-<etat>.pt.enc. Mesure seule.
+if [[ "${AB_PART:-}" == bluffia_* ]]; then
+  F="free_bid-${AB_PART#bluffia_}.pt.enc"
+  gh release download checkpoint-latest -p "$F" -D .
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in "$F" -out free_bid.pt
+  python -u scripts/bluff_vs_ai.py --state free_bid.pt --minutes "${FREE_MINUTES:-15}" --workers 4 --weights godot_weights_ingame
+  exit 0
+fi
 # part=librebid_<chaude|zero>_<oracle|aveugle>_<entropie>_<demi-vie en donnes, 0 = constante>_<graine> : IA d'enchere libre
 # (scripts/train_free_bid.py). Etat complet chiffre dans la release, envoye meme si le script plante ; repris s'il existe.
 if [[ "${AB_PART:-}" == librebid_* ]]; then

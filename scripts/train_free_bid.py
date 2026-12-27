@@ -149,10 +149,11 @@ def bot_bid(b, seat, hand):
     return game_ai.bid_route.route(expert_bot.choose_bid(b, seat, hand), game_ai.BIDDER.decide(b, seat, hand), hand, bidding=b)
 
 
-def auction(ai, hands, dealer, trou, steps=None, seen=None, forced=None, bluffs=None, plain=None):
+def auction(ai, hands, dealer, trou, steps=None, seen=None, forced=None, bluffs=None, plain=None, trace=None):
     """ai : {siege: reseau}, les autres sieges sont des bots. steps[siege] : decisions a apprendre. seen : compteurs de
     comportement de l'IA. forced / bluffs : comme scripts/bluff_ab.py (bluffeur impose, puis couche ; occasions relevees).
-    plain : siege tenu par le bot du jeu, quel que soit le profil actif de la table."""
+    plain : siege tenu par le bot du jeu, quel que soit le profil actif de la table.
+    trace : liste remplie de (siege, annonce, contrat en tete avant l'annonce)."""
     b = Bidding(dealer)
     if trou is not None:
         members = (trou["declarer"], trou["partner"])
@@ -186,6 +187,8 @@ def auction(ai, hands, dealer, trou, steps=None, seen=None, forced=None, bluffs=
                 bluffs.setdefault(seat, option)
             if option is not None and forced is not None:
                 choice, bluffed = forced[1], True
+        if trace is not None:
+            trace.append((seat, choice, top_contract(b)))
         ok = b.keep_trou(seat) if choice == ACTION_PASS and b.can_keep_trou(seat) else expert_bot.apply_choice(b, seat, choice)
         if not ok:
             raise AssertionError("enchere illegale %r siege %d" % (choice, seat))
@@ -204,7 +207,9 @@ def record(seen, b, seat, hand, choice):
         if c["type"] == "emballage" and c["level"] == 8 and seat == c["spokesperson"] and b._ladder_key(top) == "solo-6":
             own = min(6, max(2, expert_bot.estimate_tricks(hand, c["suit"])))
             seen[("solo6", own)] += 1
-            seen[("remonte", own)] += choice not in (ACTION_PASS,)
+            did = bid_action_to_dict(choice)["action"]  # passe parole : c'est le proposeur qui montera ou se couchera
+            seen[("parole", own)] += did == "pass_parole"
+            seen[("remonte", own)] += did not in ("pass", "pass_parole")
 
 
 def deals(rng):
@@ -328,10 +333,11 @@ def bilan(pool, workers, net, name, seconds, number):
     print("  bluffeur force contre 3 IA (contre 3 bots : +2.26) :", mean([x for p in parts for x in p["bluffeur"]]))
     for table in ("bots", "entre elles"):
         c = sum((p[table] for p in parts), collections.Counter())
-        print("  table %s : bluff Solo 6 %d fois sur %d occasions (%.1f %%) ; remontee sur Solo 6 par plis surs : %s" % (
+        print("  table %s : bluff Solo 6 %d fois sur %d occasions (%.1f %%) ; remontee / passe parole sur Solo 6 par plis surs : %s" % (
             table, c["bluff fait"], c["bluff possible"], 100.0 * c["bluff fait"] / max(1, c["bluff possible"]),
-            ", ".join("%d%s : %.0f %% (n %d)" % (k, "-" if k == 2 else "+" if k == 6 else "", 100.0 * c[("remonte", k)] / c[("solo6", k)],
-                                                c[("solo6", k)]) for k in range(2, 7) if c[("solo6", k)])), flush=True)
+            ", ".join("%d%s : %.0f / %.0f %% (n %d)" % (
+                k, "-" if k == 2 else "+" if k == 6 else "", 100.0 * c[("remonte", k)] / c[("solo6", k)],
+                100.0 * c[("parole", k)] / c[("solo6", k)], c[("solo6", k)]) for k in range(2, 7) if c[("solo6", k)])), flush=True)
 
 
 def main():
