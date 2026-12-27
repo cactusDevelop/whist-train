@@ -31,6 +31,16 @@ if [[ "${AB_PART:-}" == bluffia_* ]]; then
   python -u scripts/bluff_vs_ai.py --state free_bid.pt --minutes "${FREE_MINUTES:-15}" --workers 4 --weights godot_weights_ingame
   exit 0
 fi
+# part=entrees_<graine> (scripts/offline_inputs.py) ou variance_<graine> (scripts/grad_variance.py) : mesures sur le reseau d'enchere
+# libre de cette graine, jamais modifie.
+if [[ "${AB_PART:-}" == entrees_* || "${AB_PART:-}" == variance_* ]]; then
+  F="free_bid-chaude_aveugle_0.01_0_${AB_PART#*_}.pt.enc"
+  [[ "$AB_PART" == entrees_* ]] && SCRIPT=offline_inputs || SCRIPT=grad_variance
+  gh release download checkpoint-latest -p "$F" -D .
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in "$F" -out free_bid.pt
+  python -u "scripts/$SCRIPT.py" --state free_bid.pt --minutes "${FREE_MINUTES:-20}" --workers 4 --weights godot_weights_ingame --seed "${AB_PART#*_}"
+  exit 0
+fi
 # part=librebid_<chaude|zero>_<oracle|aveugle>_<entropie>_<demi-vie en donnes, 0 = constante>_<graine> : IA d'enchere libre
 # (scripts/train_free_bid.py). Etat complet chiffre dans la release, envoye meme si le script plante ; repris s'il existe.
 if [[ "${AB_PART:-}" == librebid_* ]]; then
