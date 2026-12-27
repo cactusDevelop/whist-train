@@ -161,6 +161,7 @@ class Match:
             # pas de coupe sur un Brimborion (reportee) ni sur la redistribution d'une passe generale
             if (whisted or self.config["kind"] == "duel") and not redeal:
                 hands = self._cut(hands, dealer)
+            self.rules.doubled = redeal
             redeal = True
             self.rules.deal_hands = hands
             if self.config.get("force_misere"):  # mesure ciblee (scripts/misere_jokers.py), jamais a l'entrainement
@@ -191,6 +192,7 @@ class Match:
             self.rules.bind(game, contract)
             self.rules.scorer = base_score
             game.exposed = list(contract.get("exposed", []))  # Cartes sur Table
+            game.exposed_suits = list(contract.get("exposed_suits", []))  # Cartes sur Table3
             hand = JokerHand(game, contract, self.state, self.rules)
             hand.dealer = dealer
             hand.player = self.player
@@ -558,6 +560,9 @@ def _rules_card(hand, seat, card):
         if led is None and any(e.owner == PLAYER and J.base_id(e.id) == "carte_maitresse" for e in rules.effects):
             from agents import joker_expert as X  # il entame la carte pour laquelle il l'a lancee
             card = max(X.masters(hand, PLAYER), key=rank_of, default=card)
+        elif led is None:
+            from agents import joker_expert as X
+            card = X.lead_after_joker(hand, card)
     if seat == PLAYER and led is not None and J.in_misere(PLAYER, rules) and len(legal) > len(legal_plays(g.hands[seat], led)):
         trump = rules.trick_trump()
         safe = [c for c in legal if rules.trick_winner(list(g.current_trick) + [(seat, c)], led, trump) != seat]
@@ -624,7 +629,7 @@ def player_deck(act, rng):
             deck.append(jid)
     deck = [d + J.UPGRADE_SUFFIX if J.can_upgrade(d) and rng.random() < UPGRADE_PROB else d for d in deck]
     if rng.random() < CURSE_PROB:
-        deck.append(rng.choice(sorted(i for i, v in J.CATALOG.items() if v[1] == "maudit" and i not in J.OPPONENT_ONLY)))
+        deck.append(rng.choice(sorted(i for i, v in J.CATALOG.items() if v[1] == "maudit" and i not in J.OPPONENT_ONLY and i not in J.REPLACED)))
     return deck
 
 
@@ -681,6 +686,9 @@ class Player:
                 from agents import joker_expert as X
                 return X.main_de_fer_suit(cards, rules.contract_trump())
             return J.longest_suit(cards)
+        if jid is not None and J.make_effect(jid, PLAYER).target_kind() != "seat":  # lot 3 : une valeur, pas un siege
+            from agents import joker_expert as X
+            return X.value_target(jid, rules)
         if jid is not None and rules.game is not None:  # 65a7 : le HUD n'offre que les sieges acceptes
             eff = J.make_effect(jid, PLAYER)
             ok = [s for s in (1, 2, 3) if eff.accepts_target(s, rules)]
@@ -732,6 +740,9 @@ class Player:
         if played.get("error"):
             return None
         J.spend(state, PLAYER, jid, played)
+        if self.style == "expert":
+            from agents import joker_expert as X
+            X.settle_card_choice(state, rules)
         state.settle_player_choice(PLAYER)  # a76f : RogueAutopilot._try_joker regle le choix par bot_picks
         if played.get("exhaust") and jid in state.discard[PLAYER]:
             state.discard[PLAYER].remove(jid)
@@ -773,6 +784,10 @@ class Player:
             return
         lead, tried = self._take_moment(state)
         cards = rules.deal_hands[PLAYER] if rules.deal_hands else []
+        if self.style == "expert" and cards:
+            from agents import joker_expert as X
+            if X.wants_double(cards):
+                state.declare_double(rules.doubled)
         if lead is not None:
             tgt = None
             if self.style == "expert":

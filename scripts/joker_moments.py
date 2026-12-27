@@ -71,6 +71,7 @@ VALUE_PROB = 0.25  # donnes ou l'on mesure aussi la valeur d'un ⚡ / d'une pioc
 MIN_N = 30
 BATCH = 40
 UPLOAD_EVERY_S = 900
+ONLY = ()  # 27/12, --only : seuls jokers ajoutes au deck et suivis (un lot nouveau, plus vite fiable)
 BRANCHES = ("jouer", "garder", "recycler", "defausser")
 ALTS = BRANCHES[1:]
 PLAYER = jm.PLAYER
@@ -187,7 +188,9 @@ def _ctx_entry():
 
 
 def worker(args):
-    seeds, weights, k, value_only = args
+    seeds, weights, k, value_only, only = args
+    global ONLY
+    ONLY = only
     from scripts.train_jokers import make_policy
     from agents import joker_expert as X
     from agents.joker_expert import contract_key
@@ -234,7 +237,7 @@ def worker(args):
             cfg = jm.random_config(rng)
             cfg["style"] = "expert"
             pool = sorted(i for i, (_t, r, _c, _b) in J.CATALOG.items()
-                          if r in J.RARITIES_BY_ACT[cfg["act"]] and i not in J.REPLACED and _measurable(i))
+                          if r in J.RARITIES_BY_ACT[cfg["act"]] and i not in J.REPLACED and _measurable(i) and (not ONLY or i in ONLY))
             cfg["deck"] = list(cfg["deck"]) + [rng.choice(pool) for _ in range(INJECT)]
             match = jm.Match(cfg, rng.randrange(1 << 30))
             for hno in range(jm.HANDS_PER_MATCH):
@@ -249,7 +252,7 @@ def worker(args):
                     probe_h = probe.next_hand()
                     lead_deals = probe.recorded[n_rec:]
                     cands = probe.player.bid_probe[0] if probe.player.bid_probe else []
-                    cands = [j for j in dict.fromkeys(cands) if _measurable(j)]
+                    cands = [j for j in dict.fromkeys(cands) if _measurable(j) and (not ONLY or J.base_id(j) in ONLY)]
                     if cands and rng.random() < 0.5:
                         focus = rng.choice(cands)
                         runs = _occasion(match, None, focus, policy, hands_left, occ_seed, k, lead_deals,
@@ -270,7 +273,8 @@ def worker(args):
                 if value_only:
                     focus = None
                 elif not bid_done:
-                    held = [j for j in dict.fromkeys(hand.state.joker_hand[PLAYER]) if _measurable(j) and J.jtype(j) != "enchere"]
+                    held = [j for j in dict.fromkeys(hand.state.joker_hand[PLAYER]) if _measurable(j) and J.jtype(j) != "enchere"
+                            and (not ONLY or J.base_id(j) in ONLY)]
                     focus = rng.choice(held) if held else None
                 # 15/11 : moteurs -- l'avoir en main contre ne pas l'avoir, debut de la donne
                 if (focus is not None and not value_only and _is_engine(focus)
@@ -463,7 +467,11 @@ def main():
     parser.add_argument("--value-only", action="store_true", help="8ebd : seulement la valeur du ⚡ / de la pioche")
     parser.add_argument("--checkpoint", default=None, help="23/11 : bots = ce checkpoint (defaut : champion jokers.pt)")
     parser.add_argument("--out-prefix", default=None, help="23/11 : sorties <prefix>.json / <prefix>_summary.md (ne pas ecraser la mesure du jeu)")
+    parser.add_argument("--only", default="", help="27/12 : ids separes par des virgules, seuls jokers ajoutes et suivis")
     args = parser.parse_args()
+    only = tuple(j for j in args.only.split(",") if j)
+    if [j for j in only if j not in J.CATALOG or not _measurable(j)]:
+        raise SystemExit("--only : joker inconnu ou non mesurable")
     global OUT_JSON, OUT_MD
     if args.value_only:
         OUT_JSON, OUT_MD = VALUE_JSON, VALUE_MD
@@ -475,7 +483,7 @@ def main():
     net.eval()
     w = net_to_numpy(net)
     meta = {"spec_hash": J.JOKER_SPEC_HASH, "bots_net_spec_hash": ckpt.get("spec_hash"), "bots_net_iter": ckpt.get("iter"),
-            "k": args.k, "inject": INJECT, "value_only": args.value_only}
+            "k": args.k, "inject": INJECT, "value_only": args.value_only, "only": list(only)}
     agg = {"jokers": {}, "value": {"energie": _cell(), "pioche": _cell()}, "value_by": {}, "matches": 0}
     start = time.time()
     end, next_upload, done = start + args.minutes * 60, start + UPLOAD_EVERY_S, 0
@@ -484,7 +492,7 @@ def main():
             n = BATCH if args.matches == 0 else min(BATCH, args.matches - done)
             seeds = list(range(args.seed + done, args.seed + done + n))
             t0 = time.time()
-            for data in pool.map(worker, [(seeds[i::args.workers], w, args.k, args.value_only) for i in range(args.workers)]):
+            for data in pool.map(worker, [(seeds[i::args.workers], w, args.k, args.value_only, only) for i in range(args.workers)]):
                 merge(agg, data)
             done += n
             meta["generated"] = time.strftime("%Y-%m-%dT%H:%M:%S")

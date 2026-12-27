@@ -369,6 +369,7 @@ def v2_tests():
     oks += balance_3fed_tests()
     oks += balance_1886_tests()
     oks += skill_cc0e_tests()
+    oks += skill_d6eb_tests()
     return oks
 
 
@@ -536,7 +537,7 @@ def dominion_tests():
 
     new = sorted(J.DOMINION_REPLACED.values())
     oks.append(check("ids : les 12 au catalogue, hors REPLACED ; les anciens dedans",
-                     [all(i in J.CATALOG and (i not in J.REPLACED or i in {**J.BALANCE3_REPLACED, **J.BALANCE4_REPLACED}) for i in new), all(o in J.REPLACED for o in J.DOMINION_REPLACED)], [True, True]))
+                     [all(i in J.CATALOG and (i not in J.REPLACED or i in {**J.BALANCE3_REPLACED, **J.BALANCE4_REPLACED, **J.BALANCE5_REPLACED}) for i in new), all(o in J.REPLACED for o in J.DOMINION_REPLACED)], [True, True]))
     oks.append(check("ids : CASTABLE du reseau inchange (7 actions)", J.CASTABLE,
                      ["coup_de_vent", "coup_du_chapeau", "embuscade", "faux_pas", "inversion", "kermesse", "main_lourde"]))
     oks.append(check("regles du joueur simule : les 12", [j for j in new if j not in X.RULES], []))
@@ -949,7 +950,7 @@ def balance_55e9_tests():
     oks.append(check("55e9 : couts Double Valet 2, Lune Noire 1", (J.jcost("double_valet"), J.jcost("lune_noire")), (2, 1)))
     new = sorted(J.BALANCE_REPLACED.values())
     oks.append(check("55e9 : nouveaux au catalogue hors REPLACED, anciens dedans",
-                     [all(i in J.CATALOG and (i not in J.REPLACED or i in {**J.BALANCE3_REPLACED, **J.BALANCE4_REPLACED}) for i in new), all(o in J.REPLACED for o in J.BALANCE_REPLACED)],
+                     [all(i in J.CATALOG and (i not in J.REPLACED or i in {**J.BALANCE3_REPLACED, **J.BALANCE4_REPLACED, **J.BALANCE5_REPLACED}) for i in new), all(o in J.REPLACED for o in J.BALANCE_REPLACED)],
                      [True, True]))
     oks.append(check("55e9 : CASTABLE du reseau inchange", J.CASTABLE,
                      ["coup_de_vent", "coup_du_chapeau", "embuscade", "faux_pas", "inversion", "kermesse", "main_lourde"]))
@@ -1124,6 +1125,220 @@ def skill_cc0e_tests():
                 casts[j] = casts.get(j, 0) + 1
     print("cc0e, lances par le joueur simule :", sorted(casts.items()))
     oks.append(check("cc0e : les 4 sont lances en match", sorted(casts), sorted(new)))
+    return oks
+
+
+def lot3(hands, jokers=(), pile=(), contract=None):
+    """tests/skill_jokers_runner.gd::_state : 0 et 2 jouent un Emballage a coeur, le siege 0 entame."""
+    state, rules, game = setup(H)
+    game.hands = [[card("HDCS".index(c[-1]), {"A": 14, "K": 13, "Q": 12, "J": 11}.get(c[:-1]) or int(c[:-1])) for c in h] for h in hands]
+    game.turn = 0
+    if contract is not None:
+        rules.contract = contract
+    state.dominion = True
+    state.draw_pile[0] = list(pile)
+    state.energy = [3] * 4
+    state.joker_hand[0] = list(jokers)
+    return state, rules, J.JokerHand(game, rules.contract, state, rules)
+
+
+def skill_d6eb_tests():
+    """Lot 3 du jeu de skill 27/12 (whist-4-it 609d754e), contre tests/skill_jokers_runner.gd."""
+    import engine.joker_match as jm
+    from agents import expert_bot
+    from agents import joker_expert as X
+    oks = []
+
+    def ids(*names):
+        return [lot3([[n]] + [[]] * 3)[2].game.hands[0][0] for n in names]
+
+    def throw(state, rules, hand, jid, target=-1):
+        error = state.play_error(0, jid)
+        if error:
+            return {"error": error}
+        played = rules.play(0, jid, target)
+        if not played.get("error"):
+            J.spend(state, 0, jid, played)
+            if played.get("card") is not None:
+                hand.step_joker_card(0, played["card"], jid)
+        return played
+
+    def play(hand, *cards):
+        for c in ids(*cards):
+            hand.step(hand.game.turn, c)
+
+    def legal(hand, seat):
+        led = hand.rules.led_suit()
+        return hand.rules.legal_cards(hand.game.hands[seat], led, seat)
+
+    def pick(state, name):
+        return state.choose(0, [state.choices[0]["options"].index(ids(name)[0])])
+
+    new = list(J.BALANCE5_REPLACED.values()) + list(J.BALANCE5_NEW)
+    oks.append(check("d6eb : anciens remplaces, nouveaux hors CASTABLE et hors REPLACED",
+                     (all(j in J.REPLACED for j in J.BALANCE5_REPLACED), [j for j in new if j in J.CASTABLE or j in J.REPLACED]), (True, [])))
+    oks.append(check("d6eb : une regle et une priorite chacun",
+                     [j for j in new if J.jtype(j) not in ("passif", "enchere") and (j not in X.RULES or j not in X.PLAYER_PRIORITY)], []))
+    # Coup d'Oeil
+    s, r, h = lot3([["2S", "3S"], ["AS", "2H"], ["4C", "5C"], ["6S", "7S"]], ["coup_d_oeil2"] * 2)
+    oks.append(check("coup d'oeil2 : sans couleur, refuse", throw(s, r, h, "coup_d_oeil2").get("error"), "target"))
+    oks.append(check("coup d'oeil2 : combien chacun", throw(s, r, h, "coup_d_oeil2", S), {"suit": S, "counts": [2, 1, 0, 2]}))
+    oks.append(check("coup d'oeil2 : une fois par donne", throw(s, r, h, "coup_d_oeil2", H).get("error"), "once"))
+    # Regard Furtif
+    hands = [["2S", "3C"], ["AS", "4S"], ["5S", "6C"], ["7S", "8C"]]
+    s, r, h = lot3(hands, ["regard_furtif2"])
+    oks.append(check("regard furtif2 : jamais le partenaire", r.play(0, "regard_furtif2", 2).get("error"), "target"))
+    throw(s, r, h, "regard_furtif2", 1)
+    oks.append(check("regard furtif2 : sa main au choix", (len(s.choices[0]["options"]), pick(s, "AS")), (2, "")))
+    play(h, "2S")
+    oks.append(check("regard furtif2 : l'As bloque", legal(h, 1), ids("4S")))
+    play(h, "4S", "5S", "7S")
+    oks.append(check("regard furtif2 : ce pli seulement", legal(h, 1), ids("AS")))
+    s, r, h = lot3([["2S"], ["AS"], ["5S"], ["7S"]], ["regard_furtif2"])
+    throw(s, r, h, "regard_furtif2", 1)
+    pick(s, "AS")
+    play(h, "2S")
+    oks.append(check("regard furtif2 : sa seule carte legale reste legale", legal(h, 1), ids("AS")))
+    s, r, h = lot3(hands, ["complice2", "regard_furtif2"])
+    throw(s, r, h, "complice2")
+    throw(s, r, h, "regard_furtif2", 1)
+    oks.append(check("regard furtif2 : double, deux cartes", (s.choices[0]["max"], s.choose(0, [0, 1])), (2, "")))
+    s, r, h = lot3(hands, ["regard_furtif2"], contract={"type": "misere", "kind": "grande", "declarers": [1]})
+    oks.append(check("regard furtif2 : contre une misere, voit sans bloquer",
+                     (len(throw(s, r, h, "regard_furtif2", 1)["seen"]), s.choices[0]), (2, {})))
+    # L'Addition
+    for pair, want in ((0, (4, ["zero"], 0)), (1, (4, [], 2)), (2, (2, ["zero"], 2)), (-1, (4, ["zero"], 0))):
+        s, r, h = lot3([["2S"], ["3S"], ["4S"], ["5S"]], ["addition3"], ["zero"])
+        throw(s, r, h, "addition3", pair)
+        oks.append(check("addition3 : paire %d" % pair, (s.energy[0], s.joker_hand[0], s.sous_won), want))
+    # Cartes sur Table
+    s, r, h = lot3([["2S", "3S", "4S", "5C"], ["AS"], ["6S"], ["7S"]], ["cartes_sur_table3"])
+    r.game.exposed_suits = []
+    oks.append(check("cartes sur table3 : une seule carte, refuse", throw(s, r, h, "cartes_sur_table3", C).get("error"), "target"))
+    throw(s, r, h, "cartes_sur_table3", S)
+    oks.append(check("cartes sur table3 : 3 cartes, +1, la couleur au contrat", (s.energy[0], r.contract["exposed_suits"]), (4, [[0, S]])))
+    oks.append(check("cartes sur table3 : les bots lisent cette couleur seule", expert_bot.PublicView(r.game, 1).revealed, {(0, S): ids("2S", "3S", "4S")}))
+    oks.append(check("cartes sur table3 : une fois au contrat", r.on_contract(r.contract), False))
+    # Miroir
+    first = ("AS", "KS", "QS", "JS")
+    s, r, h = lot3([["AS", "2C", "9D"], ["KS", "3C", "4C"], ["QS", "5C", "6C"], ["JS", "7C", "8C"]], ["miroir2"])
+    oks.append(check("miroir2 : rien a copier au premier pli", s.play_error(0, "miroir2"), "no_copy"))
+    play(h, *first)
+    r.game.turn = 1
+    play(h, "4C", "6C", "8C")
+    oks.append(check("miroir2 : doit fournir trefle, pas de pique", s.play_error(0, "miroir2"), "no_copy"))
+    s, r, h = lot3([["AS", "9D", "8D"], ["KS", "3C", "4C"], ["QS", "5C", "6C"], ["2H", "7C", "8C"]], ["miroir2"])
+    play(h, "AS", "KS", "QS", "2H")
+    r.game.turn = 1
+    play(h, "4C", "6C", "8C")
+    oks.append(check("miroir2 : sans trefle, les quatre", J.targets_of(J.make_effect("miroir2", 0), 0, r), [0, 1, 2, 3]))
+    throw(s, r, h, "miroir2", 3)
+    oks.append(check("miroir2 : l'atout copie coupe", r.trick_winners[1], 0))
+    # Pourboire
+    for told, sous in ((1, 3), (0, 0), (2, 0)):
+        s, r, h = lot3([["AS", "2C", "2D"], ["3S", "AC", "AD"], ["4S", "3C", "3D"], ["5S", "4C", "4D"]], ["pourboire2"])
+        throw(s, r, h, "pourboire2", told)
+        play(h, "AS", "3S", "4S", "5S", "2C", "AC", "3C", "4C", "AD", "3D", "4D", "2D")
+        oks.append(check("pourboire2 : 1 pli pris, %d annonces" % told, s.sous_won, sous))
+    s, r, h = lot3([["2S", "2C", "2D"], ["AS", "AC", "AD"], ["4S", "3C", "3D"], ["5S", "4C", "4D"]], ["pourboire2"])
+    throw(s, r, h, "pourboire2", 0)
+    play(h, "2S", "AS", "4S", "5S", "AC", "3C", "4C", "2C", "AD", "3D", "4D", "2D")
+    oks.append(check("pourboire2 : 0 annonce, 0 pris", s.sous_won, 1))
+    # L'Impasse
+    s, r, h = lot3([["AS", "2S"], ["KS", "3S"], ["4S", "5S"], ["6S", "7S"]], ["impasse"])
+    throw(s, r, h, "impasse", 1)
+    oks.append(check("impasse : six cartes, la plus haute d'abord", s.choices[0]["options"], ids("KS", "7S", "6S", "5S", "4S", "3S")))
+    pick(s, "KS")
+    play(h, "AS")
+    oks.append(check("impasse : le Roi doit tomber", legal(h, 1), ids("KS")))
+    play(h, "KS", "4S", "6S")
+    oks.append(check("impasse : depensee", r.effects, []))
+    s, r, h = lot3([["AS", "2S"], ["QS", "3S"], ["KS", "5S"], ["6S", "7S"]], ["impasse"])
+    throw(s, r, h, "impasse", 1)
+    pick(s, "KS")
+    play(h, "AS")
+    oks.append(check("impasse : mauvais siege, rien de force", len(legal(h, 1)), 2))
+    s, r, h = lot3([["AS", "2S"], ["KS", "3S"], ["4S", "5S"], ["6S", "7S"]], ["impasse", "regard_furtif2"])
+    throw(s, r, h, "impasse", 1)
+    pick(s, "KS")
+    throw(s, r, h, "regard_furtif2", 1)
+    pick(s, "KS")
+    play(h, "AS")
+    oks.append(check("impasse : la meme carte bloquee, bloquee gagne", legal(h, 1), ids("3S")))
+    s, r, h = lot3([["AS"], ["KS"], ["4S"], ["6S"]], ["impasse"], contract={"type": "misere", "kind": "grande", "declarers": [1]})
+    oks.append(check("impasse : jamais un declarant de misere", throw(s, r, h, "impasse", 1).get("error"), "target"))
+    # La Renonce
+    s, r, h = lot3([["2H", "3H", "4H"], ["AS", "AC", "AD"], ["4S", "3C", "3D"], ["5S", "4C", "4D"]], ["renonce"], ["zero", "miroir2", "kermesse"])
+    throw(s, r, h, "renonce")
+    before = s.energy[0]
+    for led in (("AS", "4S", "5S", "2H"), ("AC", "3C", "4C", "3H"), ("AD", "3D", "4D", "4H")):
+        r.game.turn = 1
+        play(h, *led)
+    oks.append(check("renonce : deux couleurs paient, pas la troisieme", (s.energy[0] - before, len(s.joker_hand[0])), (2, 2)))
+    # Le Compte Juste : declarant, ecart, annonce, plis, points
+    for decl, delta, told, tricks, won in ((0, 5, 8, 8, 8), (0, 5, 7, 8, 0), (0, -5, 8, 8, 0), (1, -5, 3, 3, 8)):
+        s, r, h = lot3([["2S"], ["3S"], ["4S"], ["5S"]], ["compte_juste"])
+        r.contract.update({"declarer": decl, "partner": (decl + 2) % 4})
+        throw(s, r, h, "compte_juste", told)
+        r.game.tricks_won = [tricks, 0, 0, 0]
+        r.adjust_deltas([delta, -delta, delta, -delta], r.contract)
+        oks.append(check("compte juste %r" % ((decl, delta, told, tricks),), r.score_bonus[0], won))
+    s, r, h = lot3([["2S"], ["3S"], ["4S"], ["5S"]], ["compte_juste"])
+    oks.append(check("compte juste : pas de 0", throw(s, r, h, "compte_juste", 0).get("error"), "target"))
+    # Le Sacrifice
+    for trick, want in ((("KS", "AS", "4S", "5S"), (2, 1)), (("KS", "3S", "AS", "5S"), (0, 0)), (("QS", "AS", "4S", "5S"), (0, 0))):
+        s, r, h = lot3([[c, "2C"] for c in trick], ["sacrifice"], ["zero"])
+        throw(s, r, h, "sacrifice")
+        play(h, *trick)
+        oks.append(check("sacrifice %s" % (trick,), (s.energy[0] - 3, len(s.joker_hand[0])), want))
+    # Brimborion Dore : declare une fois, la donne compte double
+    s = J.MatchState([["brimborion_dore2"] * 2, [], [], []], random.Random(1))
+    r = J.JokerRules(s)
+    s.arm_curses()
+    solo = {"type": "solo", "declarer": 0}
+    oks.append(check("brimborion2 : deck seul, donne deja doublee refusee, une fois",
+                     (s.draw_pile[0], s.declare_double(True), s.declare_double(), s.declare_double()), ([], "pointless", "", "once")))
+    oks.append(check("brimborion2 : gains et pertes, cette donne seule",
+                     (r.adjust_deltas([-6, 2, 2, 2], solo), r.adjust_deltas([-6, 2, 2, 2], solo)), ([-12, 2, 2, 2], [-6, 2, 2, 2])))
+    s.doubling = True
+    r.effects.append(J.make_effect("valet_borgne", 0))
+    oks.append(check("brimborion2 : la perte retournee n'est pas doublee", r.adjust_deltas([-6, 2, 2, 2], solo)[0], 6))
+    s.doubling = True
+    s.start_hand()
+    oks.append(check("brimborion2 : rendu apres une passe generale", (s.doubling, s.double_used), (False, False)))
+    # Le Joueur Fantome
+    mine = {"type": "emballage", "level": 8, "suit": H, "declarer": 0, "partner": 2}
+    boss = {"type": "solo", "level": 11, "suit": H, "declarer": 2}
+    misere = {"type": "misere", "kind": "grande", "declarers": [0]}
+
+    def counted(jid, contract, done, winner):
+        s, r, h = lot3([["AS"], ["KS"], ["4S"], ["6S"]], contract=contract)
+        r.game.trick_count = done
+        r.curses = [J.make_effect(jid, 0)]
+        return r.trick_value(winner, [(winner, ids("AS")[0])])
+    oks.append(check("fantome2 : 4e pli nul pour son camp seul", [counted("joueur_fantome2", mine, 3, w) for w in (0, 2, 1, 3)], [0, 0, 1, 1]))
+    oks.append(check("fantome2 : le 5e compte", [counted("joueur_fantome2", mine, 4, w) for w in (0, 1)], [1, 1]))
+    oks.append(check("fantome2 : les plis du boss comptent, pas avec l'ancien",
+                     [counted(j, boss, 3, 2) for j in ("joueur_fantome2", "joueur_fantome")], [1, 0]))
+    oks.append(check("fantome2 : pas un cadeau en misere", counted("joueur_fantome2", misere, 3, 0), 1))
+    # matchs complets
+    casts, doubled = {}, 0
+    rng = random.Random(27)
+    for _ in range(24):
+        cfg = jm.random_config(rng)
+        cfg["style"], cfg["deck"] = "expert", [j for j in new if J.jrarity(j) != "maudit"] * 2 + ["joueur_fantome2"]
+        m = jm.Match(cfg, rng.randrange(1 << 30))
+        for _h in range(jm.HANDS_PER_MATCH):
+            hand = m.next_hand()
+            jm.play_out(hand, J.heuristic_action)
+            m.finish(hand)
+            for j in hand.state.cast_ids[0]:
+                casts[j] = casts.get(j, 0) + 1
+        doubled += m.state.double_used
+    print("d6eb, lances par le joueur simule :", sorted(casts.items()), "doubles", doubled)
+    oks.append(check("d6eb : tous lances en match, sauf l'information seule",
+                     (sorted(set(new) - set(casts)), doubled > 0),
+                     (["brimborion_dore2", "coup_d_oeil2", "heritage_empoisonne2", "joueur_fantome2"], True)))
     return oks
 
 

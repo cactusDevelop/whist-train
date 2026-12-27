@@ -44,21 +44,21 @@ PLAYER_PRIORITY = [
     # a76f : moteur Dominion en tete -- energie (Village/Marche), puis le doubleur avant le sort qu'il double,
     # les pioches, enfin ce qui trie la pioche (n'agit que sur les pioches suivantes)
     # 25/12 : Complice2 en tete, sa regle ne dit oui que si un sort utile reste payable apres lui (L'Addition, Chope Vide)
-    "complice2", "chope_vide3", "addition2", "ardoise2", "tournee_generale2", "valet_de_chambre2", "cendrier2",
+    "complice2", "chope_vide3", "addition3", "sacrifice", "addition2", "ardoise2", "tournee_generale2", "valet_de_chambre2", "cendrier2",
     "feu_de_paille3", "courant_d_air2", "poche_interieure3", "feu_de_paille2", "consigne2", "vieille_habitude2", "mauvais_perdant2", "poche_interieure2", "la_peche2", "beau_valet2", "fumee_de_pipe2",
     "complice", "valet_de_chambre", "ardoise", "verre_de_trop", "refrain",
     "main_de_fer", "horloge_arretee", "valet_borgne", "inversion", "brouillard_de_la_senne", "remonte_pli", "la_peche", "pli_refile2",
     "coup_de_vent",
     "manche_truquee", "gueule_de_bois", "dette_de_jeu", "lune_noire", "bal_des_valets", "beau_valet", "coup_du_chapeau", "kermesse",
-    "treizieme_carte", "carte_maitresse", "coeur_de_zinneke3", "coeur_de_zinneke2", "silence_du_cercle", "embuscade", "collet", "fausse_piste", "faux_pas",
+    "treizieme_carte", "carte_maitresse", "regard_furtif2", "impasse", "renonce", "coeur_de_zinneke3", "coeur_de_zinneke2", "silence_du_cercle", "embuscade", "collet", "fausse_piste", "faux_pas",
     "cierge2", "meche_courte3", "trouble_fete2", "croupier_endormi3", "croupier_endormi2", "contre_espionnage2", "contre_espionnage", "fumee_de_pipe", "tournee_generale", "echange_de_manche",
     "defausse_discrete", "la_tournee2", "cadeau_empoisonne2", "meche_courte", "meche_courte2", "defausse_discrete2",
     "faux_depart2",
-    "borgne", "double_valet", "cameleon", "atout_errant", "atout_errant2", "traitre", "zero", "miroir",
-    "courant_d_air", "main_lourde", "pourboire", "regard_furtif", "livre_de_comptes",
+    "borgne", "double_valet", "cameleon", "atout_errant", "atout_errant2", "traitre", "zero", "miroir2", "miroir",
+    "courant_d_air", "main_lourde", "pourboire2", "pourboire", "regard_furtif", "livre_de_comptes",
     "trouble_fete", "cierge", "addition", "pot_commun", "feu_de_paille", "croupier_endormi4",
 ]
-BID_PRIORITY = ["pot_de_vin", "rachat", "bluff", "cartes_sur_table2", "cartes_sur_table", "coup_d_oeil"]
+BID_PRIORITY = ["pot_de_vin", "rachat", "bluff", "compte_juste", "cartes_sur_table3", "cartes_sur_table2", "cartes_sur_table", "coup_d_oeil2", "coup_d_oeil"]
 
 
 # --- vue ---------------------------------------------------------------------
@@ -88,6 +88,13 @@ def masters(hand, me):
             and all(h in seen for h in range(c + 1, suit_of(c) * 13 + ACE + 1))]
 
 
+def forks(hand, me):
+    """L'Impasse : les Rois hors atout, ni en main ni tombes, dont je tiens l'As."""
+    g = hand.game
+    seen = {c for i, c in enumerate(g.play_order) if i not in hand.joker_play_idx} | set(g.hands[me])
+    return [c - 1 for c in g.hands[me] if rank_of(c) == ACE and suit_of(c) != g.trump_suit and c - 1 not in seen]
+
+
 def view(hand, me):
     """Tout ce que lisent les regles, pour le siege `me` a son tour de pli
     (avant sa carte)."""
@@ -109,7 +116,7 @@ def view(hand, me):
         "discard_top": state.discard[me][-1] if state.discard[me] else "",
         "discard_wanted": [j for j in state.discard[me] if not state.bot_spares(me, j)],
         "tricks_won": list(g.tricks_won), "declarer_tricks": sum(g.tricks_won[s] for s in side),
-        "my_tricks": g.tricks_won[me], "masters": masters(hand, me),
+        "my_tricks": g.tricks_won[me], "masters": masters(hand, me), "forks": forks(hand, me),
         "opponents": [s for s in range(NUM_PLAYERS) if rules.is_opponent(me, s)],
         "friends": [s for s in range(NUM_PLAYERS) if s != me and not rules.is_opponent(me, s)],
         "side": sorted(side),
@@ -125,6 +132,10 @@ def view(hand, me):
         "leader": trick[0][0] if trick else g.turn, "last_winner": rules.trick_winners[-1] if rules.trick_winners else -1,
     }
     v["leads"] = v["leader"] == me
+    v["copies"] = []  # Miroir2 : (indice, rang, gagnerait) des cartes du pli precedent copiables
+    if trick and any(J.base_id(j) == "miroir2" for j in state.joker_hand[me]):
+        v["copies"] = [(i, rank_of(rules.last_plays[i][1]), rules.trick_winner(trick + [(me, rules.last_plays[i][1])], led, eff) == me)
+                       for i in J.Miroir2.copies(rules.last_plays, led, my)]
     # 65a7 : declarants de misere adverses (La Tournee, Cadeau Empoisonne) ; Tournee = pas encore joue ce pli
     v["misere_opponents"] = [s for s in range(NUM_PLAYERS) if J.misere_opponent(me, s, rules)]
     played = {s for s, _c in trick}
@@ -397,6 +408,17 @@ def _miroir(v):
     return _keep_honour(v)
 
 
+def _miroir2(v):
+    if not v["copies"]:
+        return NO, "rien_a_copier"
+    wins = [w for _i, _r, w in v["copies"]]
+    if _lose_card(v):
+        return (YES, "evite_le_pli_de_misere") if not all(wins) else (NO, "copie_gagnante")
+    if want_trick(v) and v["position"] == 3 and any(wins) and not v["best_friendly"] and not v["can_win_now"]:
+        return YES, "copie_gagne_en_dernier"
+    return _keep_honour(v)
+
+
 def _carte_fantome(v):
     if _lose_card(v):
         return YES, "annule_le_pli_de_misere"
@@ -597,6 +619,37 @@ def _horloge_arretee(v):
             and defence > v["declarer_tricks"]):
         return YES, "contrat_adverse_pas_fait"
     return NO, "pas_besoin"
+
+
+def _pourboire2(v):
+    # des sous, pas des points : l'energie qui serait perdue en fin de donne
+    return (YES, "energie_restante") if v["remaining"] <= 4 else (NO, "garde_l_energie")
+
+
+def _regard_furtif2(v):
+    if not v["leads"] or v["misere"] or owned(v, "regard_furtif2"):
+        return NO, "pas_a_l_entame"
+    held = _count(v, lambda x: suit_of(x) != v["trump"] and QUEEN <= rank_of(x) <= KING and x not in v["masters"])
+    return (YES, "bloque_la_carte_qui_me_bat") if held else (NO, "rien_a_liberer")
+
+
+def _impasse(v):
+    if not v["leads"] or v["misere"] or owned(v, "impasse"):
+        return NO, "pas_a_l_entame"
+    return (YES, "le_roi_sous_mon_as") if v["forks"] else (NO, "pas_d_as")
+
+
+def _renonce(v):
+    if owned(v, "renonce") or v["remaining"] < 5:
+        return NO, "tard_ou_arme"
+    short = any(sum(1 for x in v["hand"] if suit_of(x) == s) <= 2 for s in range(4))
+    return (YES, "couleur_courte") if short else (NO, "main_reguliere")
+
+
+def _sacrifice(v):
+    if v["leads"] or owned(v, "sacrifice"):
+        return NO, "mon_entame"
+    return (YES, "gratuit_avec_un_honneur") if _count(v, lambda x: rank_of(x) >= KING) else (NO, "ni_as_ni_roi")
 
 
 def _pourboire(v):
@@ -1008,6 +1061,8 @@ RULES = {
     "cierge2": _cierge2, "atout_errant2": _atout_errant,
     "contre_espionnage2": _contre_espionnage2, "coeur_de_zinneke3": _coeur_de_zinneke3,
     "croupier_endormi4": _croupier_endormi4, "carte_maitresse": _carte_maitresse,
+    "addition3": _addition2, "miroir2": _miroir2, "pourboire2": _pourboire2, "regard_furtif2": _regard_furtif2,
+    "impasse": _impasse, "renonce": _renonce, "sacrifice": _sacrifice,
     "beau_valet": _valets_aura("beau_valet"), "bal_des_valets": _valets_aura("bal_des_valets"),
     "valet_de_chambre": _valet_de_chambre, "feu_de_paille": _feu_de_paille, "ardoise": _ardoise,
     "addition": _addition, "complice": _complice, "verre_de_trop": _verre_de_trop, "refrain": _refrain,
@@ -1031,6 +1086,10 @@ def target(v, jid):
     b = J.base_id(jid)
     if b == "main_de_fer":
         return main_de_fer_suit(v["hand"], v["trump"])
+    if b == "miroir2" and v["copies"]:
+        wins = [i for i, _r, w in v["copies"] if w]
+        lose = [i for i, _r, w in sorted(v["copies"], key=lambda x: x[1]) if not w]
+        return (lose or wins)[0] if v["misere_declarer"] or v["best_friendly"] else (wins or lose)[0]
     if b == "dette_de_jeu":
         return v["best_seat"] if v["best_seat"] is not None else v["leader"]
     if b == "pli_refile2":
@@ -1055,10 +1114,75 @@ def target(v, jid):
         return v["tournee_target"]
     if b == "cadeau_empoisonne":
         return v["misere_opponents"][0] if v["misere_opponents"] else -1
-    if b in ("echange_de_manche", "coup_d_oeil", "regard_furtif"):
+    if b in ("echange_de_manche", "coup_d_oeil", "regard_furtif", "regard_furtif2", "impasse"):
         decl = [s for s in v["opponents"] if s in v["side"]]
         return (decl or v["opponents"] or [s for s in range(NUM_PLAYERS) if s != v["me"]])[0]
     return -1
+
+
+def tricks_hoped(cards):
+    """Le Compte Juste : les plis que je compte faire, a l'enchere."""
+    from agents import expert_bot
+    est = max(expert_bot.estimate_tricks(cards, s) for s in range(4))
+    return max(1, min(13, round(est)))
+
+
+def wants_double(cards):
+    """Brimborion Dore2 : declare avant d'annoncer, seulement sur une main de gros contrat."""
+    return tricks_hoped(cards) >= 7
+
+
+def value_target(jid, rules):
+    """Cible d'un joker qui ne vise pas un siege (JokerEffects.targets_of), -1 sans."""
+    effect = J.make_effect(jid, J.PLAYER)
+    values = J.targets_of(effect, J.PLAYER, rules)
+    cards = rules.hands()[J.PLAYER]
+    b = J.base_id(jid)
+    if not values:
+        return -1
+    if b == "addition3":
+        return 0 if rules.state.can_draw(J.PLAYER) else 1
+    if effect.target_kind() == "color":
+        return max(values, key=lambda s: (sum(1 for c in cards if suit_of(c) == s), -s))
+    if b == "compte_juste":
+        return tricks_hoped(cards)
+    if b == "pourboire2":
+        return 0 if J.in_misere(J.PLAYER, rules) else min(values[-1], sum(1 for c in cards if rank_of(c) == ACE))
+    return values[0]
+
+
+def settle_card_choice(state, rules):
+    """La carte nommee par Regard Furtif2 / L'Impasse, mieux que bot_picks (la plus haute)."""
+    choice = state.choices[J.PLAYER]
+    kind, options = choice.get("kind", ""), choice.get("options", [])
+    mine = rules.hands()[J.PLAYER]
+    trump = rules.game.trump_suit if rules.game is not None else None
+    if kind == "impasse":
+        good = [i for i, c in enumerate(options) if rank_of(c) == KING and suit_of(c) != trump and c + 1 in mine]
+    elif kind == "block":  # la seule carte de sa main au-dessus de ma plus forte, dans une couleur hors atout
+        good = []
+        for s in range(4):
+            top = max((c for c in mine if suit_of(c) == s), default=None)
+            over = [] if top is None or s == trump else [i for i, c in enumerate(options) if suit_of(c) == s and c > top]
+            if len(over) == 1 and any(suit_of(c) == s and c < top for c in options):
+                good.append(over[0])
+    else:
+        return
+    if good:
+        state.choose(J.PLAYER, [max(good, key=lambda i: (rank_of(options[i]), -i))])
+
+
+def lead_after_joker(hand, card):
+    """Le joueur entame la couleur pour laquelle il vient de lancer Regard Furtif2 ou L'Impasse."""
+    mine = hand.game.hands[J.PLAYER]
+    for e in hand.rules.effects:
+        named = e.blocked[0] if isinstance(e, J.RegardFurtif2) and e.blocked else getattr(e, "card", None) if isinstance(e, J.Impasse) else None
+        if e.owner != J.PLAYER or e.spent or named is None or suit_of(named) == hand.game.trump_suit:
+            continue
+        suit = [c for c in mine if suit_of(c) == suit_of(named)]
+        if suit and (isinstance(e, J.RegardFurtif2) or max(suit) > named):
+            return max(suit)
+    return card
 
 
 # --- bots ---------------------------------------------------------------------------
@@ -1160,7 +1284,9 @@ def bid_rule(bv, jid):
         return YES, "rachat:pli_de_plus"
     if b == "bluff":
         return (YES, "bluff:je_vais_declarer") if strong else (NO, "bluff:je_ne_declarerai_pas")
-    if b in ("cartes_sur_table", "cartes_sur_table2"):
+    if b == "compte_juste":
+        return YES, "compte_juste:plis_estimes"
+    if b in ("cartes_sur_table", "cartes_sur_table2", "cartes_sur_table3"):
         need = sum(J.jcost(j) for j in bv["joker_hand"] if J.jtype(j) != "enchere")
         return (YES, "cartes_sur_table:energie_utile") if need > bv["energy"] else (NO, "cartes_sur_table:energie_suffit")
     return NO, b + ":information_seulement"

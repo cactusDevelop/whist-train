@@ -130,11 +130,29 @@ def raw_state(hand, seat):
 
 # attribut Python -> cle de save_data() (joker_effects.gd)
 EFFECT_DATA = {"target": "target", "start": "from", "left": "left", "used": "used", "lost": "lost", "stop_at": "stop_at",
-               "streak": "streak", "gained": "gained", "paid": "paid"}
+               "streak": "streak", "gained": "gained", "paid": "paid",
+               "told": "told", "seen": "seen", "won": "won"}
+SUITS = "♥♦♣♠"
+RANKS = ("2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A")
+
+
+def card_dict(c):
+    """WhistCard.to_dict."""
+    return {"suit": SUITS[J.suit_of(c)], "rank": RANKS[J.rank_of(c)]}
 
 
 def effect_data(e):
-    return {key: getattr(e, attr) for attr, key in EFFECT_DATA.items() if hasattr(e, attr)}
+    out = {key: getattr(e, attr) for attr, key in EFFECT_DATA.items() if hasattr(e, attr)}
+    # lot 3 : cartes et couleurs au format de save_data()
+    if isinstance(e, J.RegardFurtif2):
+        out["blocked"] = [card_dict(c) for c in e.blocked]
+    elif isinstance(e, J.Impasse):
+        out["card"] = {} if e.card is None else card_dict(e.card)
+    elif isinstance(e, J.CartesSurTable3):
+        out["suit"] = SUITS[e.suit]
+    elif isinstance(e, J.Renonce):
+        out["suits"] = [SUITS[s] for s in e.suits]
+    return out
 
 
 def dump_cases(weights, n_cases, seed=20261011):

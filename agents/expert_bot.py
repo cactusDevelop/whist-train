@@ -869,6 +869,8 @@ class PublicView:
                          if getattr(game, "reveal_declarer_hands", False) else {})
         for d in getattr(game, "exposed", ()):  # roguelike : Cartes sur Table (WhistExpertBot._revealed)
             self.revealed[d] = list(game.hands[d])
+        for d, s in getattr(game, "exposed_suits", ()):  # une couleur seulement (Cartes sur Table3) : cle (siege, couleur)
+            self.revealed[(d, s)] = [c for c in game.hands[d] if suit_of(c) == s]
         if self.mirrored:
             self.hand = [mirror_card(c) for c in self.hand]
             self.legal = [mirror_card(c) for c in self.legal]
@@ -1108,8 +1110,9 @@ def _misere_defense(v):
             for d in declarers:
                 if d in block or not v.may_hold(d, s):
                     continue
-                if d in v.revealed:
-                    theirs = [x for x in v.revealed[d] if suit_of(x) == s]
+                shown = d if d in v.revealed else (d, s)
+                if shown in v.revealed:
+                    theirs = [x for x in v.revealed[shown] if suit_of(x) == s]
                     if not theirs or rank_of(c) > min(rank_of(x) for x in theirs):
                         continue
                     score = (min(rank_of(x) for x in theirs), -rank_of(c))

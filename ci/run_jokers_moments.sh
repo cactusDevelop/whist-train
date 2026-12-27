@@ -32,7 +32,8 @@ if [ "${AB_PART:-}" = vs_heur_c ] || [ "${AB_PART:-}" = vs_heur_d ]; then
 fi
 # 26/12 (b0f7) : l'etat jokers porte l'iteration -1 = copie de l'iter 38 (demarrage a chaud du 25/12).
 # Ces mesures ne valent que pour les poids de l'iter 38 exportee : refus si l'empreinte des poids differe.
-if [ "${AB_PART:-}" = vs_heur_e ] || [ "${AB_PART:-}" = vs_heur_f ] || [ -z "${AB_PART:-}" ]; then
+case "${AB_PART:-}" in vs_heur_[e-h]|maudits|lot3_[ab]|"") CHECK38=1 ;; *) CHECK38= ;; esac
+if [ -n "$CHECK38" ]; then
   python - <<'PY'
 import hashlib, torch
 c = torch.load("checkpoints_jokers/jokers.pt", map_location="cpu", weights_only=False)
@@ -50,6 +51,24 @@ if [ "${AB_PART:-}" = vs_heur_e ] || [ "${AB_PART:-}" = vs_heur_f ]; then
   gh release upload checkpoint-latest "joker_$AB_PART.json" "joker_$AB_PART.md" --clobber
   exit 0
 fi
+# 27/12 (d6eb, docs/mesures/lot3-d6eb-20261227.md, critere ecrit avant) : graines neuves
+case "${AB_PART:-}" in
+  vs_heur_g|vs_heur_h)
+    B=136000000; [ "$AB_PART" = vs_heur_h ] && B=148000000
+    python -u scripts/joker_confirm.py checkpoints_jokers/jokers.pt checkpoints_jokers/jokers.pt --minutes "$M" --workers 4 --base "$B" --out "joker_$AB_PART"
+    gh release upload checkpoint-latest "joker_$AB_PART.json" "joker_$AB_PART.md" --clobber
+    exit 0 ;;
+  maudits)
+    python -u scripts/curse_ab.py --minutes "$M" --workers 4 --seed 160000000
+    gh release upload checkpoint-latest curse_ab.json curse_ab.md --clobber
+    exit 0 ;;
+  lot3_a|lot3_b)
+    S=170000000; [ "$AB_PART" = lot3_b ] && S=180000000
+    python -u scripts/joker_moments.py --minutes "$M" --workers 4 --k 2 --seed "$S" --out-prefix "joker_moments_$AB_PART" \
+      --only regard_furtif2,addition3,cartes_sur_table3,miroir2,pourboire2,impasse,renonce,compte_juste,sacrifice,coup_d_oeil2
+    gh release upload checkpoint-latest "joker_moments_$AB_PART.json" "joker_moments_${AB_PART}_summary.md" --clobber
+    exit 0 ;;
+esac
 if [ -n "${AB_PART:-}" ]; then
   gh release download checkpoint-latest -p jokers_alt.pt.enc -D /tmp --clobber
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in /tmp/jokers_alt.pt.enc -out /tmp/jokers_alt.pt

@@ -42,7 +42,7 @@ PAIRS = [
     # les paires du 31/10 sous leurs ids actuels (REPLACED) : memes noms, regles changees depuis.
     # Complice + Bal et Boite + Feu de Paille retirees : la regle actuelle n'y lie plus les deux jokers.
     ("complice2", "kermesse", ""),  # temoin : Complice2 ne double que les sorts, interaction attendue ~0
-    ("complice2", "addition2", ""),
+    ("complice2", "addition3", ""),
     ("feu_de_paille3", "ardoise2", ""),
     ("main_lourde", "consigne2", ""),
     ("main_lourde", "cendrier2", ""),

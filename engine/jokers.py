@@ -30,7 +30,7 @@ import random
 
 from engine.cards import NUM_PLAYERS, legal_plays, suit_of, rank_of, trick_winner as classic_trick_winner
 
-JOKER_SPEC_HASH = "b0f75d400ca6b7ee"  # b0f7 : le bouclier de La Carte Maitresse garde la carte de son proprietaire, meme sous Manche Truquee (whist-4-it 9dd03dfb) ; cc0e : lot 2 du jeu de skill 26/12, 3 recycles (BALANCE4_REPLACED) + carte_maitresse (whist-4-it 80b78faa), jamais lances par les bots ; 1886 : equilibrage 25/12, 9 jokers recycles (BALANCE3_REPLACED, whist-4-it lot-jokers-refonte), jamais lances par les bots ; 55dc : le Moine montre 2 cartes (RogueBosses.shown_cards, whist-4-it 3930709, 02/12), affichage humain seul ; 3fed : Fumee de Pipe recyclee (fumee_de_pipe2, BALANCE2_REPLACED, whist-4-it fe40498) ; 55e9 : equilibrage 15/11 -- Double Valet 2 ⚡, Lune Noire 1 ⚡, Beau Valet / Meche Courte / Defausse Discrete recycles (BALANCE_REPLACED, whist-4-it) ; 0e9a : sous Inversion/Traitre, une coupe -> le plus faible atout gagne (whist-4-it 1.2.18) ; f165 : garde defausse vide de La Peche2 (whist-4-it) ; acb9 : La Peche au choix (la_peche2), un joker gratuit relance dans la donne coute 1 (whist-4-it 9f25355) ; 473e : grille revue sur la mesure 22d8 (whist-4-it bbb9a97) ; 22d8 : 2 ⚡ par donne sous dominion (3 hors dominion) ; 8ebd : grille G2 raretes/couts (mesure des moments utiles 515d) ; fc90 : defausse due d'un sort de Feu de Paille2 payee apres lui (bots compris) ; 515d : pas de remelange en cours de donne (dominion) ; ee3a : bot_spares joueur
+JOKER_SPEC_HASH = "d6eb8e320cc5cb08"  # d6eb : lot 3 du 27/12, 9 recycles (BALANCE5_REPLACED) + 4 nouveaux (BALANCE5_NEW), whist-4-it 609d754e, jamais tenus par les bots ; b0f7 : le bouclier de La Carte Maitresse garde la carte de son proprietaire, meme sous Manche Truquee (whist-4-it 9dd03dfb) ; cc0e : lot 2 du jeu de skill 26/12, 3 recycles (BALANCE4_REPLACED) + carte_maitresse (whist-4-it 80b78faa), jamais lances par les bots ; 1886 : equilibrage 25/12, 9 jokers recycles (BALANCE3_REPLACED, whist-4-it lot-jokers-refonte), jamais lances par les bots ; 55dc : le Moine montre 2 cartes (RogueBosses.shown_cards, whist-4-it 3930709, 02/12), affichage humain seul ; 3fed : Fumee de Pipe recyclee (fumee_de_pipe2, BALANCE2_REPLACED, whist-4-it fe40498) ; 55e9 : equilibrage 15/11 -- Double Valet 2 ⚡, Lune Noire 1 ⚡, Beau Valet / Meche Courte / Defausse Discrete recycles (BALANCE_REPLACED, whist-4-it) ; 0e9a : sous Inversion/Traitre, une coupe -> le plus faible atout gagne (whist-4-it 1.2.18) ; f165 : garde defausse vide de La Peche2 (whist-4-it) ; acb9 : La Peche au choix (la_peche2), un joker gratuit relance dans la donne coute 1 (whist-4-it 9f25355) ; 473e : grille revue sur la mesure 22d8 (whist-4-it bbb9a97) ; 22d8 : 2 ⚡ par donne sous dominion (3 hors dominion) ; 8ebd : grille G2 raretes/couts (mesure des moments utiles 515d) ; fc90 : defausse due d'un sort de Feu de Paille2 payee apres lui (bots compris) ; 515d : pas de remelange en cours de donne (dominion) ; ee3a : bot_spares joueur
 # a76f (whist-4-it, 06/11) : 12 jokers recycles « a la Dominion » (DOMINION_REPLACED), choix en attente
 # (MatchState.choices / bot_picks), sort gratuit (cast_free), Complice2 rejoue le sort -> regles changees.
 # Empreintes dont les REGLES sont identiques a JOKER_SPEC_HASH (changement de
@@ -262,6 +262,20 @@ CATALOG = {
     "coeur_de_zinneke3": ("aura", "comptoir", 0, False),
     "croupier_endormi4": ("sort", "comptoir", 1, False),
     "carte_maitresse": ("sort", "salle", 0, False),
+    # lot 3 du 27/12 (whist-4-it 609d754e, « Textes du lot 3 ») ; les 4 derniers sont nouveaux
+    "coup_d_oeil2": ("enchere", "comptoir", 1, False),
+    "regard_furtif2": ("sort", "arriere_salle", 1, False),
+    "addition3": ("sort", "salle", 1, True),
+    "cartes_sur_table3": ("enchere", "comptoir", 0, False),
+    "brimborion_dore2": ("passif", "arriere_salle", 0, False),
+    "miroir2": ("pli", "salle", 2, False),
+    "pourboire2": ("sort", "comptoir", 1, False),
+    "joueur_fantome2": ("passif", "maudit", 0, False),
+    "heritage_empoisonne2": ("passif", "maudit", 0, False),
+    "impasse": ("piege", "salle", 1, False),
+    "renonce": ("aura", "comptoir", 1, False),
+    "compte_juste": ("enchere", "arriere_salle", 1, False),
+    "sacrifice": ("sort", "comptoir", 0, False),
 }
 # JokerCatalog.OPPONENT_ONLY : jamais proposes au joueur (chaise_vide, deck simule)
 OPPONENT_ONLY = ("regle_du_moine", "gant_de_la_baronne", "pelle_du_fossoyeur", "sceau_du_grand_maitre", "cavalier_seul")
@@ -296,13 +310,20 @@ REPLACED.update(BALANCE3_REPLACED)
 BALANCE4_REPLACED = {"contre_espionnage": "contre_espionnage2", "coeur_de_zinneke2": "coeur_de_zinneke3", "croupier_endormi3": "croupier_endormi4"}
 BALANCE_IDS = BALANCE_IDS | frozenset(BALANCE4_REPLACED.values())
 REPLACED.update(BALANCE4_REPLACED)
+# JokerCatalog.BALANCE5_REPLACED : idem, runs d'avant le 27/12 (RunState.balance5)
+BALANCE5_REPLACED = {"coup_d_oeil": "coup_d_oeil2", "regard_furtif": "regard_furtif2", "addition2": "addition3",
+                     "cartes_sur_table2": "cartes_sur_table3", "brimborion_dore": "brimborion_dore2", "miroir": "miroir2",
+                     "pourboire": "pourboire2", "joueur_fantome": "joueur_fantome2", "heritage_empoisonne": "heritage_empoisonne2"}
+BALANCE5_NEW = ("impasse", "renonce", "compte_juste", "sacrifice")
+BALANCE_IDS = BALANCE_IDS | frozenset(BALANCE5_REPLACED.values()) | frozenset(BALANCE5_NEW)
+REPLACED.update(BALANCE5_REPLACED)
 ON_TURN_IDS = ("coup_de_vent", "faux_pas")  # JokerDef.ON_TURN_IDS : a son tour de pli, apres avoir vu une coupe
 STARTING_DECK = ["cameleon", "embuscade", "main_lourde"]  # JokerCatalog.STARTING_DECK
 VALET_FAMILY = ("cameleon", "double_valet", "beau_valet", "bal_des_valets", "valet_de_chambre", "valet_de_chambre2", "beau_valet2")  # JokerCatalog.FAMILIES["valets"]
 UPGRADE_SUFFIX = "+"  # JokerDef : cout -1 (jamais un cout 0 ni un maudit)
 MAX_COPIES = 2
 SUSPICION_BY_RARITY = {"arriere_salle": 2, "cave": 4}  # JokerDef.SUSPICION_BY_RARITY
-FROM_DECK_IDS = ("brimborion_dore", "patron")  # JokerDef.FROM_DECK_IDS : jamais pioches, agissent depuis le deck
+FROM_DECK_IDS = ("brimborion_dore", "brimborion_dore2", "patron")  # JokerDef.FROM_DECK_IDS : jamais pioches, agissent depuis le deck
 BOT_TYPES = ("sort", "piege", "aura")  # RogueMatch.BOT_TYPES
 # Actions de l'IA : 0 = aucun cast, 1..K = ces jokers (ids tries).
 CASTABLE = sorted(i for i, (t, _r, _c, bc) in CATALOG.items() if bc and t in BOT_TYPES and i not in DOMINION_IDS and i not in BALANCE_IDS)
@@ -525,8 +546,17 @@ class Effect:
         return False
 
     def target_kind(self):
-        """Ce que needs_target() choisit : "seat", ou "suit" (indice de couleur)."""
+        """Ce que needs_target() choisit : "seat", "suit" (un atout), "color" (une couleur), "pair"
+        (Addition3.PAIRS), "count" (un nombre de plis) ou "trick_card" (une carte de JokerRules.last_plays)."""
         return "seat"
+
+    def target_values(self):
+        """Les valeurs possibles de la cible, sieges a part."""
+        return list(range(4))
+
+    def once_a_hand(self):
+        """Refuse une fois lance dans la donne, autre exemplaire compris."""
+        return False
 
     def accepts_target(self, seat, rules):
         """65a7 : un siege que needs_target() peut viser maintenant (le HUD n'offre que ceux-la)."""
@@ -571,7 +601,7 @@ class Effect:
     def trick_value(self, value, winner_play, rules):
         return value
 
-    def voids_trick(self, rules):
+    def voids_trick(self, rules, winner):
         return False
 
     def on_trick_resolved(self, winner, plays, rules):
@@ -862,7 +892,7 @@ class CarteFantome(Zero):
     def competes(self, play, rules):
         return True
 
-    def voids_trick(self, rules):
+    def voids_trick(self, rules, winner):
         return True
 
 
@@ -1383,8 +1413,15 @@ class JoueurFantome(Curse):
     def draw_bonus(self):
         return 1
 
-    def voids_trick(self, rules):
+    def voids_trick(self, rules, winner):
         return rules.game.trick_count % 4 == 3
+
+
+class JoueurFantome2(JoueurFantome):
+    """Seul le camp du proprietaire paie la dette ; jamais en misere (un pli qui ne compte pas y est un cadeau)."""
+    def voids_trick(self, rules, winner):
+        return (super().voids_trick(rules, winner) and "declarers" not in rules.contract
+                and not rules.is_opponent(self.owner, winner))
 
 
 class MancheTruquee(Effect):
@@ -2195,8 +2232,8 @@ class PocheInterieure2(DeckEngine):
 
 def targets_of(effect, seat, rules):
     """JokerEffects.targets_of : les cibles possibles maintenant, sieges (adversaires d'abord) ou couleurs."""
-    if effect.target_kind() == "suit":
-        return list(range(4))
+    if effect.target_kind() != "seat":
+        return [v for v in effect.target_values() if effect.accepts_target(v, rules)]
     seats = [s for s in range(NUM_PLAYERS) if s != seat and effect.accepts_target(s, rules)]
     return sorted(seats, key=lambda s: (not rules.is_opponent(seat, s), s))
 
@@ -2407,6 +2444,299 @@ class CartesSurTable2(CartesSurTable):
         return super().on_play(rules, target)
 
 
+# --- lot 3 du jeu de skill 27/12 (whist-4-it 609d754e) ---
+
+class CoupDOeil2(Effect):
+    def needs_target(self):
+        return True
+
+    def target_kind(self):
+        return "color"
+
+    def once_a_hand(self):
+        return True
+
+    def on_play(self, rules, target=-1):
+        if target not in self.target_values():
+            return {"error": "target"}
+        return {"suit": target, "counts": [sum(1 for c in h if suit_of(c) == target) for h in rules.hands()]}
+
+
+class RegardFurtif2(Effect):
+    """La carte bloquee n'est connue qu'apres avoir vu la main : choix "block" de MatchState."""
+    scope = TRICK
+
+    def __init__(self, jid, owner):
+        super().__init__(jid, owner)
+        self.target = -1
+        self.blocked = []
+
+    def needs_target(self):
+        return True
+
+    def accepts_target(self, seat, rules):
+        return seat in range(NUM_PLAYERS) and rules.is_opponent(self.owner, seat)
+
+    def on_play(self, rules, target=-1):
+        if not self.accepts_target(target, rules):
+            return {"error": "target"}
+        self.target = target
+        hand = list(rules.hands()[target])
+        if in_misere(target, rules) or not hand:
+            return {"seen": hand}
+        opened = rules.state.choices[self.owner]
+        if opened.get("kind") == "block":  # double par Complice : deux cartes de la main deja montree
+            opened["max"] = min(2, len(hand))
+            return {}
+        rules.state.offer_choice(self.owner, {"kind": "block", "joker": self.id, "options": hand, "min": 1, "max": 1})
+        return {}
+
+    def legal_cards(self, seat, hand, led, legal, rules):
+        if seat != self.target:
+            return legal
+        return [c for c in legal if c not in self.blocked] or legal
+
+
+class Addition3(DeckEngine):
+    PAIRS = (("energy", "draw"), ("energy", "sous"), ("draw", "sous"))
+
+    def needs_target(self):
+        return True
+
+    def target_kind(self):
+        return "pair"
+
+    def target_values(self):
+        return list(range(len(self.PAIRS)))
+
+    def on_play(self, rules, target=-1):
+        if target >= len(self.PAIRS):
+            return {"error": "target"}
+        for gain in self.PAIRS[max(0, target)]:
+            if gain == "energy":
+                rules.state.gain_energy(self.owner, 2)
+            elif gain == "draw":
+                rules.state.draw_jokers(self.owner, 1)
+            else:
+                rules.state.win_sous(self.owner, 2)
+        return {}
+
+
+class CartesSurTable3(Aura):
+    """Une seule couleur montree : les ExpertBots la lisent (PublicView.revealed)."""
+    MAX = 3
+
+    def __init__(self, jid, owner):
+        super().__init__(jid, owner)
+        self.suit = None
+
+    def needs_target(self):
+        return True
+
+    def target_kind(self):
+        return "color"
+
+    def _gain(self, target, rules):
+        return min(self.MAX, sum(1 for c in rules.hands()[self.owner] if suit_of(c) == target) // 2)
+
+    def accepts_target(self, target, rules):
+        return target in self.target_values() and self._gain(target, rules) > 0
+
+    def on_play(self, rules, target=-1):
+        if not self.accepts_target(target, rules):
+            return {"error": "target"}
+        self.suit = target
+        rules.state.gain_energy(self.owner, self._gain(target, rules))
+        self._expose(rules.contract, rules)
+        return {}
+
+    def on_contract(self, contract, rules):
+        return self._expose(contract, rules)
+
+    def _expose(self, contract, rules):
+        shown = [self.owner, self.suit]
+        if not contract or shown in contract.get("exposed_suits", []):
+            return False
+        contract["exposed_suits"] = list(contract.get("exposed_suits", [])) + [shown]
+        if rules.game is not None:
+            rules.game.exposed_suits = list(contract["exposed_suits"])
+        return True
+
+
+class BrimborionDore2(Curse):
+    pass  # declare a l'enchere (MatchState.declare_double), paye par JokerRules.adjust_deltas
+
+
+class Miroir2(TrickJoker):
+    def __init__(self, jid, owner):
+        super().__init__(jid, owner)
+        self.pick = -1  # pose par JokerRules.play
+
+    def needs_target(self):
+        return True
+
+    def target_kind(self):
+        return "trick_card"
+
+    @staticmethod
+    def copies(plays, led, hand):
+        """Une autre couleur que la demandee seulement si la main ne peut pas fournir."""
+        follows = any(suit_of(c) == led for c in hand)
+        return [i for i, (_s, c) in enumerate(plays) if not follows or suit_of(c) == led]
+
+    def accepts_target(self, i, rules):
+        return i in self.copies(rules.last_plays, rules.led_suit(), rules.hands()[self.owner])
+
+    def pointless(self, rules):
+        led = rules.led_suit()
+        return not rules.last_plays or (led is not None and not self.copies(rules.last_plays, led, rules.hands()[self.owner]))
+
+    def pointless_reason(self):
+        return "no_copy"
+
+    def make_card(self, led_suit, rules):
+        return rules.last_plays[self.pick][1] if 0 <= self.pick < len(rules.last_plays) else led_suit * 13 + 0
+
+    def on_play(self, rules, target=-1):
+        return {} if self.accepts_target(target, rules) else {"error": "target"}
+
+
+class Pourboire2(Pending):
+    TRICKS = 3
+    EXACT = 3
+    NONE = 1
+
+    def __init__(self, jid, owner):
+        super().__init__(jid, owner)
+        self.told = -1
+        self.seen = 0
+        self.won = 0
+
+    def needs_target(self):
+        return True
+
+    def target_kind(self):
+        return "count"
+
+    def target_values(self):
+        return list(range(self.TRICKS + 1))
+
+    def pointless(self, rules):
+        return rules.hand_tricks() - rules.game.trick_count < self.TRICKS
+
+    def pointless_reason(self):
+        return "late"
+
+    def on_play(self, rules, target=-1):
+        if target not in self.target_values():
+            return {"error": "target"}
+        self.told = target
+        return {}
+
+    def on_trick_resolved(self, winner, plays, rules):
+        if self.spent:
+            return
+        self.seen += 1
+        self.won += winner == self.owner
+        if self.seen == self.TRICKS:
+            self.spent = True
+            if self.won == self.told:
+                rules.state.win_sous(self.owner, self.EXACT if self.told > 0 else self.NONE)
+
+
+class Impasse(Effect):
+    """La carte nommee est le choix "impasse" de MatchState, parmi celles que le proprietaire n'a pas vues tomber."""
+    scope = HAND
+
+    def __init__(self, jid, owner):
+        super().__init__(jid, owner)
+        self.target = -1
+        self.card = None
+
+    def needs_target(self):
+        return True
+
+    def accepts_target(self, seat, rules):
+        return seat in range(NUM_PLAYERS) and rules.is_opponent(self.owner, seat) and not in_misere(seat, rules)
+
+    def on_play(self, rules, target=-1):
+        if not self.accepts_target(target, rules):
+            return {"error": "target"}
+        self.target = target
+        # couleurs dans l'ordre SUITS, la plus haute d'abord (WhistCard.RANKS part de l'As)
+        unseen = sorted((c for s, h in enumerate(rules.hands()) if s != self.owner for c in h),
+                        key=lambda c: (suit_of(c), -rank_of(c)))
+        rules.state.offer_choice(self.owner, {"kind": "impasse", "joker": self.id, "options": unseen, "min": 1, "max": 1})
+        return {}
+
+    def legal_cards(self, seat, hand, led, legal, rules):
+        if self.spent or seat != self.target or self.card is None or led != suit_of(self.card):
+            return legal
+        return [self.card] if self.card in legal else legal
+
+    def on_trick_resolved(self, winner, plays, rules):
+        if self.card is not None and suit_of(plays[0][1]) == suit_of(self.card) and plays[0][0] != self.target:
+            self.spent = True
+
+
+class Renonce(Aura):
+    MAX = 2
+
+    def __init__(self, jid, owner):
+        super().__init__(jid, owner)
+        self.suits = []
+
+    def on_trick_resolved(self, winner, plays, rules):
+        led = rules.card_suit(plays[0][1])
+        if len(self.suits) >= self.MAX or led in self.suits or plays[0][0] == self.owner:
+            return
+        mine = next((c for s, c in plays if s == self.owner), None)
+        if (mine is None or self.owner in rules.joker_cards or rules.card_suit(mine) == led
+                or any(rules.card_suit(c) == led for c in rules.hands()[self.owner])):
+            return
+        self.suits.append(led)
+        rules.state.gain_energy(self.owner, 1)
+        rules.state.draw_jokers(self.owner, 1)
+
+
+class CompteJuste(Aura):
+    POINTS = 8
+
+    def __init__(self, jid, owner):
+        super().__init__(jid, owner)
+        self.told = 0
+
+    def needs_target(self):
+        return True
+
+    def target_kind(self):
+        return "count"
+
+    def target_values(self):
+        return list(range(1, 14))
+
+    def on_play(self, rules, target=-1):
+        if target not in self.target_values():
+            return {"error": "target"}
+        self.told = target
+        return {}
+
+    def on_hand_scored(self, deltas, rules):
+        if (rules.game.tricks_won[self.owner] == self.told
+                and (not _declares(self.owner, rules.contract) or rules.raw_deltas[self.owner] > 0)):
+            rules.add_score(self.owner, self.POINTS)
+
+
+class Sacrifice(Effect):
+    scope = TRICK
+
+    def on_trick_resolved(self, winner, plays, rules):
+        if rules.is_opponent(self.owner, winner) and self.owner not in rules.joker_cards and any(
+                s == self.owner and rank_of(c) in (ACE, ACE - 1) for s, c in plays):
+            rules.state.gain_energy(self.owner, 2)
+            rules.state.draw_jokers(self.owner, 1)
+
+
 EFFECTS = {
     "cameleon": Cameleon, "zero": Zero, "traitre": Traitor, "coup_de_vent": CoupDeVent,
     "main_lourde": MainLourde, "embuscade": Embuscade, "kermesse": Kermesse, "coup_d_oeil": CoupDOeil,
@@ -2451,6 +2781,10 @@ EFFECTS = {
     "cierge2": Cierge2, "cartes_sur_table2": CartesSurTable2, "atout_errant2": AtoutErrant,
     "contre_espionnage2": ContreEspionnage2, "coeur_de_zinneke3": CoeurDeZinneke3, "croupier_endormi4": CroupierEndormi4,
     "carte_maitresse": CarteMaitresse,
+    "coup_d_oeil2": CoupDOeil2, "regard_furtif2": RegardFurtif2, "addition3": Addition3,
+    "cartes_sur_table3": CartesSurTable3, "brimborion_dore2": BrimborionDore2, "miroir2": Miroir2,
+    "pourboire2": Pourboire2, "joueur_fantome2": JoueurFantome2, "heritage_empoisonne2": HeritageEmpoisonne,
+    "impasse": Impasse, "renonce": Renonce, "compte_juste": CompteJuste, "sacrifice": Sacrifice,
 }
 assert set(EFFECTS) == set(CATALOG)
 
@@ -2497,6 +2831,8 @@ class MatchState:
         # faits aussitot (bot_picks). Joueur simule = RogueAutopilot : bot_picks juste apres le paiement.
         self.choices = [{} for _ in range(NUM_PLAYERS)]
         self.players = [PLAYER]
+        self.double_used = False  # Brimborion Dore2 : declare une fois par match, et sur cette donne (joueur)
+        self.doubling = False
         # 515d (choix utilisateur 06/11, boucle Chope Vide3 / Addition2) : sous `dominion`, une pioche
         # vide ne reprend la defausse qu'au tirage d'ouverture de la donne (runs neuves, Duel).
         self.dominion = False
@@ -2529,7 +2865,23 @@ class MatchState:
     def heat_draws(self):
         return 1 if self.heat and self.suspicion >= HEAT_DRAW_AT else 0
 
+    def double_error(self, doubled=False):
+        """RogueMatch.double_error, au tour d'enchere du joueur. `doubled` : donne deja a points doubles."""
+        if "brimborion_dore2" not in self.curses[PLAYER]:
+            return "not_in_hand"
+        if self.double_used:
+            return "once"
+        return "pointless" if doubled else ""
+
+    def declare_double(self, doubled=False):
+        error = self.double_error(doubled)
+        if error == "":
+            self.double_used = self.doubling = True
+        return error
+
     def start_hand(self):
+        if self.doubling:  # declare sur une passe generale : rendu
+            self.doubling = self.double_used = False
         for seat in range(NUM_PLAYERS):
             malus = self.next_hand_malus + self.energy_malus if seat == PLAYER else 0
             base = self.energy_per_hand(seat)
@@ -2737,6 +3089,8 @@ class MatchState:
         # match_state.gd : "pointless" en phase PLAYING (ici : une donne liee)
         if self.rules is not None and self.rules.game is not None and make_effect(jid, seat).pointless(self.rules):
             return make_effect(jid, seat).pointless_reason()
+        if make_effect(jid, seat).once_a_hand() and any(base_id(j) == base_id(jid) for j in self.cast_ids[seat]):
+            return "once"
         if self.cost_of(seat, jid) > self.energy[seat]:
             return "energy"
         return ""
@@ -2886,9 +3240,14 @@ class MatchState:
                 if self.bot_spares(seat, options[best]) or (not self.bot_spares(seat, options[i]) and better):
                     best = i
             return [best]
-        if kind == "cut":  # la carte la plus haute, la premiere a egalite
+        if kind in ("cut", "block", "impasse"):  # la carte la plus haute, la premiere a egalite
             return [max(range(len(options)), key=lambda i: (rank_of(options[i]), -i))]
         return [0] if options else []
+
+    def _waiting(self, seat, jid):
+        """L'effet qui attend la carte du choix `jid`."""
+        return next((e for e in self.rules.effects if e.owner == seat and e.id == jid and not e.spent
+                     and (not e.blocked if isinstance(e, RegardFurtif2) else e.card is None)), None)
 
     def choose(self, seat, picks):
         """"" une fois le choix du joueur `seat` regle par `picks`, sinon pourquoi pas."""
@@ -2959,6 +3318,14 @@ class MatchState:
                 pile.append(jid)
         elif kind == "cut":
             self.rules.choose_cut(seat, at[0])
+        elif kind == "block":
+            look = self._waiting(seat, choice["joker"])
+            if look is not None:
+                look.blocked = [options[i] for i in at]
+        elif kind == "impasse":
+            trap = self._waiting(seat, choice["joker"])
+            if trap is not None:
+                trap.card = options[at[0]]
         elif kind == "target":
             self.cast_free(seat, choice["joker"], int(options[at[0]]))
 
@@ -2967,7 +3334,7 @@ class MatchState:
         for seat in range(NUM_PLAYERS):
             choice = self.choices[seat]
             self.choices[seat] = {}
-            if choice and choice["kind"] != "target":
+            if choice and choice["kind"] not in ("target", "block", "impasse"):
                 self._apply_choice(seat, choice, self.bot_picks(seat, choice))
 
 
@@ -3003,6 +3370,8 @@ class JokerRules:
         self.current_trump = None
         self.current_plays = []
         self.trick_winners = []
+        self.last_plays = []  # dernier pli de la donne, (siege, carte) (Miroir2)
+        self.raw_deltas = [0] * NUM_PLAYERS  # ecarts de la donne avant tout joker (Le Compte Juste)
         self.joker_cards = {}  # siege -> joker de pli pose dans le pli en cours
         self.score_bonus = [0] * NUM_PLAYERS
         self.bonus_tricks = [0] * NUM_PLAYERS  # dcf1 : plis comptes au-dela de 1 par un joker
@@ -3014,6 +3383,7 @@ class JokerRules:
         self.cuts_owed = [False] * NUM_PLAYERS
         self.cut_points = []
         self.cut_point = -1
+        self.doubled = False  # donne deja a points doubles (apres une passe generale), pose par joker_match.Match
         self.last_hand = False  # RogueMatch._on_last_hand, pose par joker_match.Match
         # 65a7 (d74be81) : par siege, les effets de donne dans ses cases (None = libre) ;
         # un 3e prend la case de bot_case, celui qu'il remplace s'arrete
@@ -3102,6 +3472,7 @@ class JokerRules:
         self.free_cases()
         self.effects = []
         self.trick_winners = []
+        self.last_plays = []
         self.joker_cards = {}
         self.score_bonus = [0] * NUM_PLAYERS
         self.bonus_tricks = [0] * NUM_PLAYERS
@@ -3113,6 +3484,9 @@ class JokerRules:
     def bind(self, game, contract):
         self.game = game
         self.contract = contract
+
+    def hands(self):
+        return self.game.hands if self.game is not None else self.deal_hands
 
     def score_hand(self):
         return self.counted(lambda: self.scorer(self.game, self.contract))
@@ -3195,6 +3569,8 @@ class JokerRules:
         effect = make_effect(jid, seat)
         if self.blocked(jid, seat):
             return {"error": "silence"}
+        if isinstance(effect, Miroir2):
+            effect.pick = target
         led = self.led_suit()
         card = effect.make_card(led if led is not None else 0, self)
         if card is not None and led is None:
@@ -3257,7 +3633,8 @@ class JokerRules:
         """65a7 : les jokers de misere plient l'obligation de fournir."""
         legal = legal_plays(hand, led)
         live = self.live()
-        for e in [e for e in live if self._remaps(e)] + [e for e in live if not self._remaps(e)]:
+        # une carte bloquee d'abord : ce qui force une carte choisit parmi les autres
+        for e in sorted(live, key=lambda e: 0 if self._remaps(e) else 1 if isinstance(e, RegardFurtif2) else 2):
             legal = e.legal_cards(seat, hand, led, legal, self)
         return legal
 
@@ -3326,7 +3703,7 @@ class JokerRules:
         value = 1
         for e in self.live():
             value = e.trick_value(value, winner_play, self)
-        if any(e.voids_trick(self) for e in self.live()):
+        if any(e.voids_trick(self, winner) for e in self.live()):
             return 0
         return value
 
@@ -3415,15 +3792,22 @@ class JokerRules:
     def on_trick_resolved(self, winner, plays):
         self.reset_window()
         self.trick_winners.append(winner)
+        self.last_plays = list(plays)
         for e in self.live():
             e.on_trick_resolved(winner, plays, self)
         self.effects = [e for e in self.effects if not e.spent and e.scope != TRICK]
         self.joker_cards = {}
 
     def adjust_deltas(self, deltas, contract):
+        self.raw_deltas = list(deltas)
         out = list(deltas)
         for e in self.live():
             out = e.adjust_deltas(out, contract, self)
+        # Brimborion Dore2, apres tous les autres : une perte retournee (Le Valet Borgne) n'est pas doublee
+        if self.state.doubling:
+            self.state.doubling = False
+            if (out[PLAYER] > 0) == (deltas[PLAYER] > 0) and (out[PLAYER] < 0) == (deltas[PLAYER] < 0):
+                out[PLAYER] *= 2
         for e in self.live():
             e.on_hand_scored(out, self)
         for e in self.live():

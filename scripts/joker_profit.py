@@ -57,6 +57,7 @@ DIMS = ("contrat", "famille", "role", "adversaire", "pli", "energie", "regle")
 FORMAT = 2
 UNMEASURED = {  # jokers dont l'effet n'existe pas du tout dans la simulation
     "brimborion_dore": "donne a points doubles absente de la simulation",
+    "heritage_empoisonne2": "effet de run (capsules, sous), hors match",
     "heritage_empoisonne": "effet de run (capsules), hors match",
 }
 # Effet hors points (information, sous) : mesures (deck avec / sans), jamais a_supprimer.
@@ -65,10 +66,12 @@ OFF_POINTS = {
     "regard_furtif": "information seulement",
     "livre_de_comptes": "information seulement",
     "pourboire": "gain en sous (run), pas en points",
+    "coup_d_oeil2": "information seulement",
+    "pourboire2": "gain en sous (run), pas en points",
 }
 # Mesures par CONTREFACTUEL DE DECK (match entier avec / sans le joker dans le deck).
-DECK_CF = sorted(i for i in [i for i, v in J.CATALOG.items() if v[1] == "maudit" and i not in J.OPPONENT_ONLY] + list(OFF_POINTS)
-                 if i not in UNMEASURED)
+DECK_CF = sorted(i for i in [i for i, v in J.CATALOG.items() if v[1] == "maudit" and i not in J.OPPONENT_ONLY] + list(OFF_POINTS) + ["brimborion_dore2"]
+                 if i not in UNMEASURED and i not in J.REPLACED)
 ADMIN_KEPT_FILE = "admin_kept_jokers.json"  # ids gardes par un admin (whist-4-it) : plus jamais a_supprimer
 
 
