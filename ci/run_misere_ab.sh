@@ -57,6 +57,18 @@ if [[ "${AB_PART:-}" == marge_* ]]; then
   gh release upload checkpoint-latest "$AB_PART.jsonl.gz" --clobber
   exit 0
 fi
+# part=pilote_<nom> : une copie de l'IA libre de 11 h apprend les corrections de marge_* (scripts/search_pilot.py). FREE_MINUTES = duree.
+if [[ "${AB_PART:-}" == pilote_* ]]; then
+  F=free_bid-chaude_aveugle_0.01_0_1.pt.enc
+  gh release download checkpoint-latest -p "$F" -p 'marge_*.jsonl.gz' -D .
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in "$F" -out free_bid.pt
+  python -u scripts/test_search_pilot.py
+  python -u scripts/search_pilot.py --state free_bid.pt --raw marge_*.jsonl.gz --out pilote.pt --minutes "${FREE_MINUTES:-50}" --workers 4 \
+    --weights godot_weights_ingame
+  openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:STATE_KEY -in pilote.pt -out "free_bid-$AB_PART.pt.enc"
+  gh release upload checkpoint-latest "free_bid-$AB_PART.pt.enc" --clobber
+  exit 0
+fi
 # part=entrees_<graine> (scripts/offline_inputs.py) ou variance_<graine> (scripts/grad_variance.py) : mesures sur le reseau d'enchere
 # libre de cette graine, jamais modifie.
 if [[ "${AB_PART:-}" == entrees_* || "${AB_PART:-}" == variance_* ]]; then
