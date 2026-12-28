@@ -44,6 +44,19 @@ if [[ "${AB_PART:-}" == table_* ]]; then
   if [ "$TMODE" = humain ]; then gh release upload checkpoint-latest "table_humain_$TSEED.csv.gz" --clobber; fi
   exit 0
 fi
+# part=marge_<bots|IA>_<graine> : marge restante aux encheres de l'IA libre de 11 h (scripts/bid_margin.py). Mesure seule ;
+# FREE_MINUTES = donnes (18000 par defaut).
+if [[ "${AB_PART:-}" == marge_* ]]; then
+  IFS=_ read -r _ TTABLE TSEED <<< "$AB_PART"
+  F=free_bid-chaude_aveugle_0.01_0_1.pt.enc
+  gh release download checkpoint-latest -p "$F" -D .
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in "$F" -out free_bid.pt
+  python -u scripts/test_bid_margin.py
+  python -u scripts/bid_margin.py --state free_bid.pt --table "$TTABLE" --deals "${FREE_MINUTES:-18000}" --minutes 300 --workers 4 \
+    --weights godot_weights_ingame --seed "$TSEED" --raw "$AB_PART.jsonl.gz"
+  gh release upload checkpoint-latest "$AB_PART.jsonl.gz" --clobber
+  exit 0
+fi
 # part=entrees_<graine> (scripts/offline_inputs.py) ou variance_<graine> (scripts/grad_variance.py) : mesures sur le reseau d'enchere
 # libre de cette graine, jamais modifie.
 if [[ "${AB_PART:-}" == entrees_* || "${AB_PART:-}" == variance_* ]]; then
