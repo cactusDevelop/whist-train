@@ -10,6 +10,8 @@ Usage : python -u scripts/free_bid_table.py --state free_bid.pt --mode variantes
 
 import argparse
 import collections
+import csv
+import gzip
 import math
 import multiprocessing as mp
 import random
@@ -133,14 +135,25 @@ def play(b, hands, dealer, human):
 
 
 def place(b, seat, decl):
-    """Issue de la donne pour ce siege : son contrat, ou celui des autres avec ou sans emballage a lui en route."""
+    """Issue de la donne pour ce siege : son contrat, ou celui des autres selon ce qu'est devenue sa proposition."""
     if b.general_pass:
         return "redonne"
     c = b.locked_contract
     if seat in decl:
         return "avec lui, %s" % (game_ai.contract_key(c) if c["type"] == "emballage" else c["type"])
-    packed = any(x["type"] == "emballage" and seat in (x["declarer"], x["partner"]) for x in b.contracts)
-    return "contre lui, son emballage depasse" if packed else "contre lui, jamais emballe"
+    packed = [x for x in b.contracts if x["type"] == "emballage" and seat in (x["declarer"], x["partner"])]
+    if packed:
+        mate = packed[-1]["partner"] if seat == packed[-1]["declarer"] else packed[-1]["declarer"]
+        return "contre lui, son ex-partenaire declarant" if mate in decl else "contre lui, son emballage depasse"
+    return "contre lui, propose sans etre emballe" if any(b.bid_summary[seat]["proposed"]) else "contre lui, n'a pas propose"
+
+
+def role_of(b, seat, decl):
+    """Son role dans l'emballage joue : sa proposition emballee par un autre, ou lui emballeur ; sinon vide."""
+    c = None if b.general_pass else b.locked_contract
+    if c is None or c["type"] != "emballage" or seat not in decl:
+        return ""
+    return "proposeur" if seat == c["declarer"] else "emballeur"
 
 
 class SoloSix:
@@ -177,6 +190,7 @@ def human_block(seed):
                 c = None if b.general_pass else b.locked_contract
                 arms[arm] = {"pts": pts, "contrat": "redonne" if c is None else game_ai.contract_key(c), "decl": decl,
                              "ok": [] if c is None else declarer_successes(c, game, decl), "propose": any(b.bid_summary[seat]["proposed"]), "place": place(b, seat, decl),
+                             "role": role_of(b, seat, decl),
                              "b": b, "game": game}
             solo = None
             if watch.case is not None:
@@ -226,23 +240,86 @@ def report_variants(parts):
             100.0 * sum(v for k, v in c.items() if k[0] == "parole") / max(1, solo), solo))
 
 
-def report_places(rows):
-    """D'ou vient l'ecart de points de l'humain (critere 2.1) : donnes ou il propose dans le bras bots, par issue dans chaque bras."""
+def report_places(label, rows):
+    """D'ou vient l'ecart de points de l'humain sur ces donnes, par issue dans chaque bras."""
     n = len(rows)
-    print("  decomposition du critere 2.1 (%d donnes ou il propose dans le bras bots)" % n)
+    print("  decomposition, %s (%d donnes)" % (label, n))
     for arm in ("bots", "IA"):
         by = collections.defaultdict(list)
         for r in rows:
             by[r[3][arm]["place"]].append(r[3][arm]["pts"][r[2]])
         for k, v in sorted(by.items()):
-            print("    avec 3 %-4s : %-36s %5.1f %% des cas, %+.3f par cas" % (arm, k, 100.0 * len(v) / n, sum(v) / len(v)))
+            print("    avec 3 %-4s : %-40s %5.1f %% des cas, %+.3f par cas" % (arm, k, 100.0 * len(v) / n, sum(v) / len(v)))
     pairs = collections.defaultdict(list)
     for r in rows:
         pairs[(r[3]["bots"]["place"], r[3]["IA"]["place"])].append((r[1], r[3]["IA"]["pts"][r[2]] - r[3]["bots"]["pts"][r[2]]))
     total = sum(d for v in pairs.values() for _, d in v) / n
-    print("    ecart total %+.3f = somme des parts ci-dessous (bots -> IA)" % total)
-    for (a, c), v in sorted(pairs.items(), key=lambda kv: -abs(sum(d for _, d in kv[1])))[:15]:
+    print("    ecart total %+.3f ; 20 plus grandes parts (bots -> IA), les autres omises" % total)
+    for (a, c), v in sorted(pairs.items(), key=lambda kv: -abs(sum(d for _, d in kv[1])))[:20]:
         line("part %+.3f : %s -> %s" % (sum(d for _, d in v) / n, a, c), v)
+
+
+def same_mix(cells, floor=100):
+    """Ecart de reussite IA - bots a repartition egale, sur les cases d'au moins `floor` essais dans les deux bras.
+    -> (ecart au melange des bots, au melange des IA, part couverte des bots, des IA) ou None."""
+    keys = [k for k in cells["bots"] if min(len(cells["bots"][k]), len(cells["IA"].get(k, ()))) >= floor]
+    if not keys:
+        return None
+    gap = {k: sum(cells["IA"][k]) / len(cells["IA"][k]) - sum(cells["bots"][k]) / len(cells["bots"][k]) for k in keys}
+    out, cover = [], []
+    for arm in ("bots", "IA"):
+        n = sum(len(cells[arm][k]) for k in keys)
+        out.append(sum(gap[k] * len(cells[arm][k]) for k in keys) / n)
+        cover.append(n / sum(map(len, cells[arm].values())))
+    return out + cover
+
+
+def report_packs(rows):
+    """Critere 2.2 : emballages avec lui, toutes les donnes, par role et niveau."""
+    cells = {arm: collections.defaultdict(list) for arm in ("bots", "IA")}
+    for r in rows:
+        for arm in cells:
+            x = r[3][arm]
+            if x["role"]:
+                cells[arm][(x["role"], x["contrat"])] += x["ok"]
+    print("  emballages avec lui, toutes les donnes : avec 3 bots | avec 3 IA")
+    for k in sorted(set(cells["bots"]) | set(cells["IA"])):
+        print("    %-9s %-13s %-20s | %s" % (k + (rate(cells["bots"].get(k)), rate(cells["IA"].get(k)))))
+    levels = {arm: collections.defaultdict(list) for arm in cells}
+    for arm in cells:
+        for (_, level), v in cells[arm].items():
+            levels[arm][level] += v
+    for label, c in (("niveaux egaux", levels), ("roles et niveaux egaux", cells)):
+        m = same_mix(c)
+        if m:
+            print("    ecart de reussite a %s : %+.1f points de %% (melange des bots, %.0f %% couverts), %+.1f (melange des IA, %.0f %%)" % (
+                label, 100 * m[0], 100 * m[2], 100 * m[1], 100 * m[3]))
+
+
+def report_against(rows):
+    """Contrats joues contre lui, toutes les donnes : frequence, reussite, ses points."""
+    print("  contrats contre lui, toutes les donnes")
+    for arm in ("bots", "IA"):
+        by = collections.defaultdict(list)
+        for r in rows:
+            x = r[3][arm]
+            if x["decl"] and r[2] not in x["decl"]:
+                by[x["contrat"].split("-")[0]].append(r)
+        for k, v in sorted(by.items()):
+            print("    avec 3 %-4s : %-9s %5.1f %% des donnes, reussis %s, points de l'humain %+.3f par cas" % (
+                arm, k, 100.0 * len(v) / len(rows), rate([o for r in v for o in r[3][arm]["ok"]]), sum(r[3][arm]["pts"][r[2]] for r in v) / len(v)))
+
+
+def save_raw(path, parts):
+    """Une ligne par donne, profil et bras."""
+    with gzip.open(path, "wt", newline="", encoding="utf8") as f:
+        w = csv.writer(f)
+        w.writerow(["bloc", "donne", "profil", "siege", "bras", "pts0", "pts1", "pts2", "pts3", "contrat", "declarants", "reussi", "propose", "role", "issue"])
+        for part in parts:
+            for i, (profile, block, seat, arms, _) in enumerate(part):
+                for arm, x in arms.items():
+                    w.writerow([block, i // len(HUMANS), profile, seat, arm, *x["pts"], x["contrat"], "".join(map(str, sorted(x["decl"]))),
+                                "".join(str(int(o)) for o in x["ok"]), int(x["propose"]), x["role"], x["place"]])
 
 
 def report_human(parts):
@@ -253,7 +330,12 @@ def report_human(parts):
         diff = [(r[1], r[3]["IA"]["pts"][r[2]] - r[3]["bots"]["pts"][r[2]]) for r in mine]
         line("points de l'humain, avec 3 IA moins avec 3 bots", diff)
         line("  donnes ou il propose dans le bras bots (critere 1)", [d for d, r in zip(diff, mine) if r[3]["bots"]["propose"]])
-        report_places([r for r in mine if r[3]["bots"]["propose"]])
+        for label, keep in (("dans le bras IA", lambda b, i: i), ("dans les deux", lambda b, i: b and i), ("dans aucun", lambda b, i: not b and not i)):
+            line("  donnes ou il propose %s" % label, [d for d, r in zip(diff, mine) if keep(r[3]["bots"]["propose"], r[3]["IA"]["propose"])])
+        report_places("il propose dans le bras bots", [r for r in mine if r[3]["bots"]["propose"]])
+        report_places("toutes", mine)
+        report_packs(mine)
+        report_against(mine)
         for arm in ("bots", "IA"):
             a = [(r[2], r[3][arm]) for r in mine]
             emb = [ok for s, x in a if s in x["decl"] and x["contrat"].startswith("emballage") for ok in x["ok"]]
@@ -288,6 +370,7 @@ def main():
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--weights", default="godot_weights_ingame")
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--raw", help="mode humain : fichier .csv.gz, une ligne par donne, profil et bras")
     a = p.parse_args()
     load_game_ai(a.weights)
     torch.set_grad_enabled(False)
@@ -309,6 +392,8 @@ def main():
         if len(parts) % 100 == 0:
             print("%d donnes, %.0f s" % (len(parts) * BLOCK, time.time() - start), flush=True)
     print("=== %s graine %d : %d donnes en %.0f s ===" % (a.mode.upper(), a.seed, len(parts) * BLOCK, time.time() - start))
+    if a.raw and a.mode == "humain":
+        save_raw(a.raw, parts)
     (report_variants if a.mode == "variantes" else report_human)(parts)
     print("FREE_BID_TABLE_DONE")
 

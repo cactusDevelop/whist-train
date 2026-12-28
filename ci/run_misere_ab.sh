@@ -39,7 +39,9 @@ if [[ "${AB_PART:-}" == table_* ]]; then
   gh release download checkpoint-latest -p "$F" -D .
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in "$F" -out free_bid.pt
   python -u scripts/test_free_bid_table.py
-  python -u scripts/free_bid_table.py --state free_bid.pt --mode "$TMODE" --deals "${FREE_MINUTES:-100000}" --workers 4 --weights godot_weights_ingame --seed "$TSEED"
+  python -u scripts/free_bid_table.py --state free_bid.pt --mode "$TMODE" --deals "${FREE_MINUTES:-100000}" --workers 4 --weights godot_weights_ingame --seed "$TSEED" \
+    --raw "table_humain_$TSEED.csv.gz"
+  if [ "$TMODE" = humain ]; then gh release upload checkpoint-latest "table_humain_$TSEED.csv.gz" --clobber; fi
   exit 0
 fi
 # part=entrees_<graine> (scripts/offline_inputs.py) ou variance_<graine> (scripts/grad_variance.py) : mesures sur le reseau d'enchere

@@ -2,6 +2,7 @@
 
 import random
 import sys
+from types import SimpleNamespace
 
 sys.path.insert(0, ".")
 
@@ -18,6 +19,23 @@ torch.set_grad_enabled(False)
 got = f.ages(1, 1696)
 assert len(got) == 20 and got[0] == 0 and got[-4:] == [1575, 1625, 1650, 1675], got
 assert f.average([{"w": torch.tensor([1.0, 3.0])}, {"w": torch.tensor([3.0, 5.0])}])["w"].tolist() == [2.0, 4.0]
+
+# Issue d'une donne pour le siege 0.
+def fake(final, contracts=(), proposed=False):
+    summary = [{"proposed": [proposed and s == 0]} for s in range(4)]
+    return SimpleNamespace(general_pass=final is None, locked_contract=final, contracts=list(contracts), bid_summary=summary)
+
+
+pack, solo = {"type": "emballage", "level": 8, "declarer": 0, "partner": 2}, {"type": "solo", "level": 6, "declarer": 2}
+for b, decl, want, role in (
+        (fake(None), set(), "redonne", ""), (fake(pack, [pack]), {0, 2}, "avec lui, emballage-8", "proposeur"),
+        (fake({**pack, "declarer": 2, "partner": 0}), {0, 2}, "avec lui, emballage-8", "emballeur"),
+        (fake(solo, [pack, solo]), {2}, "contre lui, son ex-partenaire declarant", ""),
+        (fake({**solo, "declarer": 1}, [pack], True), {1}, "contre lui, son emballage depasse", ""),
+        (fake(solo, [solo], True), {2}, "contre lui, propose sans etre emballe", ""), (fake(solo, [solo]), {2}, "contre lui, n'a pas propose", "")):
+    assert (f.place(b, 0, decl), f.role_of(b, 0, decl)) == (want, role), (want, f.place(b, 0, decl))
+mix = f.same_mix({"bots": {8: [1, 1, 1, 0], 9: [1, 0]}, "IA": {8: [1, 0], 9: [0, 0, 0, 0]}}, floor=1)
+assert [round(x, 4) for x in mix] == [-0.3333, -0.4167, 1, 1], mix
 
 # Temperature 0 = annonce la plus probable, et le tirage consomme autant de hasard.
 net = f.warm_net().eval()
