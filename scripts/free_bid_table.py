@@ -132,6 +132,17 @@ def play(b, hands, dealer, human):
     return real_points_by_seat(role, game, contract), game, set(decl)
 
 
+def place(b, seat, decl):
+    """Issue de la donne pour ce siege : son contrat, ou celui des autres avec ou sans emballage a lui en route."""
+    if b.general_pass:
+        return "redonne"
+    c = b.locked_contract
+    if seat in decl:
+        return "avec lui, %s" % (game_ai.contract_key(c) if c["type"] == "emballage" else c["type"])
+    packed = any(x["type"] == "emballage" and seat in (x["declarer"], x["partner"]) for x in b.contracts)
+    return "contre lui, son emballage depasse" if packed else "contre lui, jamais emballe"
+
+
 class SoloSix:
     """L'IA emballeur a 8 face a un Solo 6 : note la premiere fois ; force=True : y remonte au lieu de se coucher."""
 
@@ -165,7 +176,7 @@ def human_block(seed):
                 pts, game, decl = play(b, hands, dealer, human)
                 c = None if b.general_pass else b.locked_contract
                 arms[arm] = {"pts": pts, "contrat": "redonne" if c is None else game_ai.contract_key(c), "decl": decl,
-                             "ok": [] if c is None else declarer_successes(c, game, decl), "propose": any(b.bid_summary[seat]["proposed"]),
+                             "ok": [] if c is None else declarer_successes(c, game, decl), "propose": any(b.bid_summary[seat]["proposed"]), "place": place(b, seat, decl),
                              "b": b, "game": game}
             solo = None
             if watch.case is not None:
@@ -215,6 +226,25 @@ def report_variants(parts):
             100.0 * sum(v for k, v in c.items() if k[0] == "parole") / max(1, solo), solo))
 
 
+def report_places(rows):
+    """D'ou vient l'ecart de points de l'humain (critere 2.1) : donnes ou il propose dans le bras bots, par issue dans chaque bras."""
+    n = len(rows)
+    print("  decomposition du critere 2.1 (%d donnes ou il propose dans le bras bots)" % n)
+    for arm in ("bots", "IA"):
+        by = collections.defaultdict(list)
+        for r in rows:
+            by[r[3][arm]["place"]].append(r[3][arm]["pts"][r[2]])
+        for k, v in sorted(by.items()):
+            print("    avec 3 %-4s : %-36s %5.1f %% des cas, %+.3f par cas" % (arm, k, 100.0 * len(v) / n, sum(v) / len(v)))
+    pairs = collections.defaultdict(list)
+    for r in rows:
+        pairs[(r[3]["bots"]["place"], r[3]["IA"]["place"])].append((r[1], r[3]["IA"]["pts"][r[2]] - r[3]["bots"]["pts"][r[2]]))
+    total = sum(d for v in pairs.values() for _, d in v) / n
+    print("    ecart total %+.3f = somme des parts ci-dessous (bots -> IA)" % total)
+    for (a, c), v in sorted(pairs.items(), key=lambda kv: -abs(sum(d for _, d in kv[1])))[:15]:
+        line("part %+.3f : %s -> %s" % (sum(d for _, d in v) / n, a, c), v)
+
+
 def report_human(parts):
     rows = [r for p in parts for r in p]
     for profile in HUMANS:
@@ -223,6 +253,7 @@ def report_human(parts):
         diff = [(r[1], r[3]["IA"]["pts"][r[2]] - r[3]["bots"]["pts"][r[2]]) for r in mine]
         line("points de l'humain, avec 3 IA moins avec 3 bots", diff)
         line("  donnes ou il propose dans le bras bots (critere 1)", [d for d, r in zip(diff, mine) if r[3]["bots"]["propose"]])
+        report_places([r for r in mine if r[3]["bots"]["propose"]])
         for arm in ("bots", "IA"):
             a = [(r[2], r[3][arm]) for r in mine]
             emb = [ok for s, x in a if s in x["decl"] and x["contrat"].startswith("emballage") for ok in x["ok"]]
