@@ -122,6 +122,15 @@ for deep in (False, True):
             ref.out.load_state_dict(small.value_head.state_dict())
             assert torch.allclose(ref(data["obs"]), small(data["obs"])[1], atol=1e-5)
 
+# Exploiteur : une copie de la cible gagne exactement 0 ; un seul siege apprend, les 3 autres sont la cible.
+gains, seen = t.against_target((net.state_dict(), net.state_dict(), 7, 4))
+assert len(gains) > 5 and not any(gains) and seen["cible"] == seen["exploiteur"]
+gains, _ = t.against_target((small.state_dict(), net.state_dict(), 7, 4))
+assert any(gains)
+for _ in range(20):
+    table, learners = t.pick_table(rng, net, small, ref)
+    assert len(learners) == 1 and all(table[s] is (net if s in learners else ref) for s in range(4))
+
 # Siege "plain" : le profil de la table est remis en place ensuite.
 expert_bot.set_bid_params(expert_bot.PROFILES["joueur_0927"])
 hands, dealer, trou = next(source)

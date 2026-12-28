@@ -43,9 +43,19 @@ if [[ "${AB_PART:-}" == entrees_* || "${AB_PART:-}" == variance_* ]]; then
 fi
 # part=librebid_<chaude|zero>_<oracle|aveugle>_<entropie>_<demi-vie en donnes, 0 = constante>_<graine> : IA d'enchere libre
 # (scripts/train_free_bid.py). Etat complet chiffre dans la release, envoye meme si le script plante ; repris s'il existe.
-if [[ "${AB_PART:-}" == librebid_* ]]; then
-  IFS=_ read -r _ START CRITIC ENTROPY HALF SEED <<< "$AB_PART"
+# part=exploit_<graine> : exploiteur parti d'une copie du reseau de 11 h, fige en face (--cible). Meme sauvegarde, meme reprise.
+if [[ "${AB_PART:-}" == librebid_* || "${AB_PART:-}" == exploit_* ]]; then
   F="free_bid-${AB_PART#librebid_}.pt.enc"
+  CIBLE=()
+  if [[ "$AB_PART" == exploit_* ]]; then
+    START=chaude CRITIC=aveugle ENTROPY=0.01 HALF=0 SEED="${AB_PART#exploit_}"
+    T=free_bid-chaude_aveugle_0.01_0_1.pt.enc
+    gh release download checkpoint-latest -p "$T" -D .
+    openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in "$T" -out cible.pt
+    CIBLE=(--cible cible.pt)
+  else
+    IFS=_ read -r _ START CRITIC ENTROPY HALF SEED <<< "$AB_PART"
+  fi
   python -u scripts/test_free_bid.py
   # pas de tube vers grep -q : il coupe gh, et pipefail fait alors croire que l'etat n'existe pas (graine 2 repartie de zero, 27/12)
   ASSETS=$(gh release view checkpoint-latest --json assets -q '.assets[].name')
@@ -60,7 +70,7 @@ if [[ "${AB_PART:-}" == librebid_* ]]; then
   }
   trap keep EXIT
   python -u scripts/train_free_bid.py --minutes "${FREE_MINUTES:-60}" --workers 4 --weights godot_weights_ingame --out free_bid.pt \
-    --start "$START" --critic "$CRITIC" --entropy "$ENTROPY" --entropy-half "$HALF" --seed "$SEED"
+    --start "$START" --critic "$CRITIC" --entropy "$ENTROPY" --entropy-half "$HALF" --seed "$SEED" "${CIBLE[@]}"
   exit 0
 fi
 # A/B des regles de misere de l'ExpertBot (signalement 24/11 Petite Misere). Mesure seule.

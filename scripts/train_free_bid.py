@@ -10,7 +10,9 @@ contre les bots du jeu.
 Avantage : --critic oracle = evaluateur qui voit les 4 mains, a l'entrainement seulement (la politique reste aveugle).
 Depart : --start chaude (reseau exporte, colonnes nouvelles nulles), zero (reseau neuf), imite-2x256 ou imite-3x512r (reseau neuf de
 cette taille qui imite d'abord les annonces du bot du jeu, memes donnes pour les deux tailles). Si --out existe, reprise complete
-(reseau, optimiseurs, evaluateur, anciennes versions, compteurs). Plan : docs/ia-enchere-libre-plan-20261227.md.
+(reseau, optimiseurs, evaluateur, anciennes versions, compteurs).
+Exploiteur : --cible etat.pt = part d'une copie de cette IA et apprend a un siege contre 3 copies figees d'elle (--start et les anciennes
+versions ne servent plus). Bilan en plus : son gain sur la cible a ce siege, memes donnes et memes tirages. Plan : docs/ia-enchere-libre-plan-20261227.md.
 
 Bilan (debut et fin, donnes neuves a chaque bilan, communes a tous les reglages) : points de l'IA a un siege contre le bot du
 jeu a ce siege, sur 3 tables (EVAL_FIELDS, dont 2 profils jamais vus a l'entrainement) ;
@@ -211,7 +213,7 @@ def auction(ai, hands, dealer, trou, steps=None, seen=None, forced=None, bluffs=
             choice = to_apply(b, seat, action)
             if steps is not None and seat in steps:
                 steps[seat].append((obs, mask, action, logp, value))
-            if seen is not None:
+            if seen is not None and (steps is None or seat in steps):
                 record(seen, b, seat, hand, action)
         elif seat == plain:
             field = {k: getattr(expert_bot, k) for k in expert_bot._BID_DEFAULTS}
@@ -277,8 +279,11 @@ def load(state):
     return net
 
 
-def pick_table(rng, net, past):
+def pick_table(rng, net, past, target=None):
     """-> ({siege: reseau}, sieges qui apprennent)."""
+    if target is not None:
+        seat = rng.randrange(NUM_PLAYERS)
+        return {s: net if s == seat else target for s in range(NUM_PLAYERS)}, [seat]
     kind = rng.random()
     if kind < 1 / 3:
         return {s: net for s in range(NUM_PLAYERS)}, range(NUM_PLAYERS)
@@ -289,16 +294,17 @@ def pick_table(rng, net, past):
 
 
 def collect(args):
-    state, past_state, seed, seconds = args
+    state, past_state, target_state, seed, seconds = args
     net, rng = load(state), random.Random(seed)
     past = load(past_state) if past_state is not None else None
+    target = load(target_state) if target_state is not None else None
     torch.manual_seed(seed)
     rows, n = {k: [] for k in ("obs", "mask", "hands", "action", "logp", "value", "ret", "last")}, 0
     source = deals(rng)
     item, end = next(source), time.time() + seconds
     while time.time() < end:
         hands, dealer, trou = item
-        ai, learners = pick_table(rng, net, past)
+        ai, learners = pick_table(rng, net, past, target)
         steps = {s: [] for s in learners}
         b = auction(ai, hands, dealer, trou, steps)
         pts, game = points(b, hands, dealer)
@@ -386,10 +392,11 @@ def same_auction(a, b):
 
 def evaluate(args):
     state, seed, seconds = args
-    net, rng = load(state), random.Random(seed)
-    torch.manual_seed(seed)
+    net = load(state)
     out = {"gain": {f: [] for f in EVAL_FIELDS}, "bluffeur": [], "bots": collections.Counter(), "entre elles": collections.Counter()}
-    for field in EVAL_FIELDS:
+    for k, field in enumerate(EVAL_FIELDS):
+        rng = random.Random(seed * 10 + k)  # une suite par table : memes donnes quelle que soit la vitesse de la machine
+        torch.manual_seed(seed * 10 + k)
         expert_bot.set_bid_params(expert_bot.PROFILES[field])
         source = deals(rng)
         item, end = next(source), time.time() + seconds / len(EVAL_FIELDS)
@@ -413,6 +420,37 @@ def evaluate(args):
             item = source.send(next_pack(ref_b, game, dealer))
     expert_bot.set_bid_params({})
     return out
+
+
+def against_target(args):
+    """Exploiteur a un siege contre 3 copies de la cible, moins la cible a ce siege : memes donnes, memes tirages."""
+    state, target_state, seed, seconds = args
+    net, target, rng = load(state), load(target_state), random.Random(seed)
+    gains, seen = [], {"exploiteur": collections.Counter(), "cible": collections.Counter()}
+    source = deals(rng)
+    item, end = next(source), time.time() + seconds
+    while time.time() < end:
+        hands, dealer, trou = item
+        seat, draw, played = rng.randrange(NUM_PLAYERS), rng.randrange(2 ** 31), {}
+        for who, player in (("cible", target), ("exploiteur", net)):
+            torch.manual_seed(draw)
+            played[who] = auction({s: player if s == seat else target for s in range(NUM_PLAYERS)}, hands, dealer, trou,
+                                  steps={seat: []}, seen=seen[who])
+        ref, game = points(played["cible"], hands, dealer)
+        b = played["exploiteur"]
+        gains.append(0.0 if same_auction(b, played["cible"]) else points(b, hands, dealer)[0][seat] - ref[seat])
+        item = source.send(next_pack(played["cible"], game, dealer))
+    return gains, seen
+
+
+def bilan_target(pool, workers, net, target, name, seconds, number):
+    parts = pool.map(against_target, [(net.state_dict(), target, EVAL_SEED + 5_000_000 + number * 100 + i, seconds) for i in range(workers)])
+    print("=== BILAN EXPLOITEUR %s ===" % name)
+    print("  exploiteur a un siege contre 3 cibles, moins la cible a ce siege (points/donne) :", mean([x for g, _ in parts for x in g]))
+    for who in ("cible", "exploiteur"):
+        c = sum((s[who] for _, s in parts), collections.Counter())
+        print("  %s : bluff Solo 6 %d fois sur %d occasions (%.1f %%)" % (
+            who, c["bluff fait"], c["bluff possible"], 100.0 * c["bluff fait"] / max(1, c["bluff possible"])), flush=True)
 
 
 def mean(xs):
@@ -449,11 +487,13 @@ def main():
     p.add_argument("--critic", choices=("oracle", "aveugle"), default="oracle")
     p.add_argument("--entropy", type=float, default=0.05)
     p.add_argument("--entropy-half", type=float, default=0, help="donnes pour diviser l'entropie par 2 (0 = constante)")
+    p.add_argument("--cible", help="etat .pt d'une IA libre : entraine un exploiteur contre elle")
     a = p.parse_args()
     end = time.time() + 60 * a.minutes
     load_game_ai(a.weights)
     torch.manual_seed(a.seed)
-    net = warm_net() if a.start == "chaude" else new_net(deep=a.start == "imite-3x512r")
+    target = torch.load(a.cible, map_location="cpu")["net"] if a.cible else None
+    net = load(target).train() if a.cible else warm_net() if a.start == "chaude" else new_net(deep=a.start == "imite-3x512r")
     critic = oracle_critic.OracleCritic(net.trunk[0].in_features)
     opt, critic_opt = torch.optim.Adam(net.parameters(), lr=LR), torch.optim.Adam(critic.parameters(), lr=oracle_critic.LR)
     past, total, rounds, bilans = [], 0, 0, 0
@@ -472,11 +512,19 @@ def main():
                    "critic_optimizer": critic_opt.state_dict(), "rng": torch.get_rng_state(), "past": past, "deals": total,
                    "rounds": rounds, "bilans": bilans, "args": vars(a)}, a.out)
 
+    label = "exploiteur" if a.cible else a.start
     first_s, eval_s = 60 * a.minutes / 30, 60 * a.minutes / 6  # le bilan de fin decide, celui de depart situe
     context = mp.get_context("fork" if sys.platform != "win32" else "spawn")
     # shortcut: sous Windows, un seul processus (essai) ; passer a fork des que l'entrainement tourne sous Linux
     pool = context.Pool(a.workers) if sys.platform != "win32" else type("Seq", (), {"map": staticmethod(lambda f, xs: [f(x) for x in xs])})
-    if not rounds and a.start.startswith("imite"):
+
+    def report(name, seconds, number):
+        if a.cible:
+            seconds /= 2
+            bilan_target(pool, a.workers, net, target, name, seconds, number)
+        bilan(pool, a.workers, net, name, seconds, number)
+
+    if not rounds and not a.cible and a.start.startswith("imite"):
         t = time.time()
         parts = pool.map(lessons, [(970_000_000 + a.seed * 1000 + i, a.lessons) for i in range(a.workers)])
         data = {k: torch.cat([torch.from_numpy(d[k]) for _, d in parts]) for k in parts[0][1]}
@@ -488,7 +536,7 @@ def main():
                                                            collected, time.time() - t - collected), flush=True)
         del parts, data
     if not rounds:
-        bilan(pool, a.workers, net, "depart (%s)" % a.start, first_s, bilans)
+        report("depart (%s)" % label, first_s, bilans)
         bilans += 1
     while time.time() < end - eval_s - 1.5 * ROUND_SECONDS:
         rng = random.Random(a.seed * 10_000_000 + rounds)
@@ -497,7 +545,7 @@ def main():
                 past.pop(rng.randrange(1, POOL_MAX - 1))
             past.append({k: v.clone() for k, v in net.state_dict().items()})
         rounds += 1
-        parts = pool.map(collect, [(net.state_dict(), rng.choice(past), a.seed * 10_000_000 + rounds * 100 + i,
+        parts = pool.map(collect, [(net.state_dict(), rng.choice(past), target, a.seed * 10_000_000 + rounds * 100 + i,
                                     min(ROUND_SECONDS, eval_s)) for i in range(a.workers)])
         total += sum(n for n, _ in parts)
         cat = {k: torch.cat([torch.from_numpy(d[k]) for _, d in parts]) for k in parts[0][1]}
@@ -518,7 +566,7 @@ def main():
                 rounds, total, len(ret), s["entropy"], entropy_coef, explained), flush=True)
     bilans += 1
     save()  # avant le bilan : un plantage de mesure ne perd rien
-    bilan(pool, a.workers, net, "fin (%s, %d donnes)" % (a.start, total), eval_s, bilans - 1)
+    report("fin (%s, %d donnes)" % (label, total), eval_s, bilans - 1)
     print("FREE_BID_DONE")
 
 
