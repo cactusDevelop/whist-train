@@ -8,7 +8,8 @@ Entree : observation d'enchere + toutes les annonces publiques de chaque siege r
 Tables, un tiers chacune : 4 copies de l'IA (toutes apprennent) ; 1 ou 2 sieges IA contre une ancienne version ; 1 ou 2 sieges IA
 contre les bots du jeu.
 Avantage : --critic oracle = evaluateur qui voit les 4 mains, a l'entrainement seulement (la politique reste aveugle).
-Depart : --start chaude (reseau exporte, colonnes nouvelles nulles) ou zero (reseau neuf). Si --out existe, reprise complete
+Depart : --start chaude (reseau exporte, colonnes nouvelles nulles), zero (reseau neuf), imite-2x256 ou imite-3x512r (reseau neuf de
+cette taille qui imite d'abord les annonces du bot du jeu, memes donnes pour les deux tailles). Si --out existe, reprise complete
 (reseau, optimiseurs, evaluateur, anciennes versions, compteurs). Plan : docs/ia-enchere-libre-plan-20261227.md.
 
 Bilan (debut et fin, donnes neuves a chaque bilan, communes a tous les reglages) : points de l'IA a un siege contre le bot du
@@ -31,6 +32,7 @@ import time
 sys.path.insert(0, ".")
 
 import torch
+import torch.nn as nn
 
 from agents import bid_ppo, expert_bot, oracle_critic, ppo
 from agents.checkpoint_io import safe_save
@@ -49,6 +51,9 @@ from scripts.expert_bid_ab import load_game_ai
 from scripts.raise_on_top_ab import points
 
 ROUND_SECONDS = 20
+IMITATION_EPOCHS, IMITATION_LR = 10, 1e-3
+SMOOTHING = 0.01  # part laissee aux autres annonces legales : sans elle, le reseau imite ne tenterait plus rien
+DEEP = 512
 LR, MINIBATCH = 3e-4, 512
 POOL_EVERY, POOL_MAX = 25, 20  # anciennes versions : une tous les 25 tours, 20 gardees au plus
 EVAL_FIELDS = ("expert", "joueur_0927", "bruite25")
@@ -121,9 +126,26 @@ def to_apply(b, seat, action):
     return action
 
 
-def new_net():
+class ResidualTrunk(nn.ModuleList):
+    def forward(self, x):
+        x = torch.tanh(self[0](x))
+        for layer in self[1:]:
+            x = x + torch.tanh(layer(x))
+        return x
+
+
+class DeepNet(PolicyValueNet):
+    """3 couches de 512 avec raccourcis (retenu par l'essai 1, meme calcul que scripts/offline_inputs.py::Predictor)."""
+
+    def __init__(self, obs_dim, action_dim):
+        super().__init__(obs_dim, action_dim)
+        self.trunk = ResidualTrunk([nn.Linear(obs_dim if i == 0 else DEEP, DEEP) for i in range(3)])
+        self.policy_head, self.value_head = nn.Linear(DEEP, action_dim), nn.Linear(DEEP, 1)
+
+
+def new_net(deep=False):
     dealt = Bidding(0)
-    return PolicyValueNet(len(full_observation(dealt, 0, list(range(13)))), NUM_BID_ACTIONS)
+    return (DeepNet if deep else PolicyValueNet)(len(full_observation(dealt, 0, list(range(13)))), NUM_BID_ACTIONS)
 
 
 def warm_net():
@@ -149,11 +171,28 @@ def bot_bid(b, seat, hand):
     return game_ai.bid_route.route(expert_bot.choose_bid(b, seat, hand), game_ai.BIDDER.decide(b, seat, hand), hand, bidding=b)
 
 
-def auction(ai, hands, dealer, trou, steps=None, seen=None, forced=None, bluffs=None, plain=None, trace=None):
+def bot_action(b, seat, choice, mask):
+    """Id offert par legal_mask qui fait la meme chose que l'annonce du bot, ou None. Proposition que plus personne ne peut
+    emballer (6 % des annonces du bot, jamais offerte) : se coucher."""
+    if choice == expert_bot.KEEP_TROU:
+        choice = ACTION_PASS
+    elif isinstance(choice, tuple) and choice[0] == expert_bot.RAISE_TO:
+        level = b.contracts[b.lie_contract_index[seat]]["level"]
+        choice = next((a for a in mask.nonzero().flatten().tolist() if a >= _RAISE_TO_BASE and bid_action_to_dict(a)["level"] == choice[1]),
+                      ACTION_RAISE if choice[1] == level + 1 else None)
+    elif isinstance(choice, tuple):
+        choice = _MISERE_BASE + MISERE_ORDER.index(choice[1])
+    elif bid_action_to_dict(choice)["action"] == "propose" and not mask[choice]:
+        choice = ACTION_PASS
+    return choice if choice is not None and mask[choice] else None
+
+
+def auction(ai, hands, dealer, trou, steps=None, seen=None, forced=None, bluffs=None, plain=None, trace=None, taught=None):
     """ai : {siege: reseau}, les autres sieges sont des bots. steps[siege] : decisions a apprendre. seen : compteurs de
     comportement de l'IA. forced / bluffs : comme scripts/bluff_ab.py (bluffeur impose, puis couche ; occasions relevees).
     plain : siege tenu par le bot du jeu, quel que soit le profil actif de la table.
-    trace : liste remplie de (siege, annonce, contrat en tete avant l'annonce)."""
+    trace : liste remplie de (siege, annonce, contrat en tete avant l'annonce).
+    taught : liste remplie de (siege, observation, masque, id de l'annonce du bot ou None)."""
     b = Bidding(dealer)
     if trou is not None:
         members = (trou["declarer"], trou["partner"])
@@ -181,6 +220,9 @@ def auction(ai, hands, dealer, trou, steps=None, seen=None, forced=None, bluffs=
             expert_bot.set_bid_params(field)
         else:
             choice = bot_bid(b, seat, hand)
+            if taught is not None:
+                mask = legal_mask(b, seat, hand)
+                taught.append((seat, torch.tensor(full_observation(b, seat, hand), dtype=torch.float32), mask, bot_action(b, seat, choice, mask)))
         if choice == ACTION_PASS and (bluffs is not None or forced is not None and seat == forced[0] and not bluffed):
             option = bluff_of(b, seat, hand)
             if option is not None and bluffs is not None:
@@ -229,7 +271,7 @@ def next_pack(b, game, dealer):
 
 def load(state):
     torch.set_num_threads(1)
-    net = new_net()
+    net = new_net(deep="trunk.1.weight" in state)
     net.load_state_dict(state)
     net.eval()
     return net
@@ -268,6 +310,61 @@ def collect(args):
         n += 1
         item = source.send(next_pack(b, game, dealer))
     return n, {k: (torch.stack(v) if torch.is_tensor(v[0]) else torch.tensor(v)).numpy() for k, v in rows.items()}
+
+
+def lessons(args):
+    """Annonces du bot du jeu aux 4 sieges, avec les points du siege."""
+    seed, count = args
+    torch.set_num_threads(1)
+    rng = random.Random(seed)
+    rows, skipped = {k: [] for k in ("obs", "mask", "action", "ret")}, 0
+    source = deals(rng)
+    item = next(source)
+    for _ in range(count):
+        hands, dealer, trou = item
+        taught = []
+        b = auction({}, hands, dealer, trou, taught=taught)
+        pts, game = points(b, hands, dealer)
+        for seat, obs, mask, action in taught:
+            if action is None:
+                skipped += 1
+                continue
+            for k, v in zip(rows, (obs, mask, action, float(pts[seat]))):
+                rows[k].append(v)
+        item = source.send(next_pack(b, game, dealer))
+    return skipped, {k: (torch.stack(v) if torch.is_tensor(v[0]) else torch.tensor(v)).numpy() for k, v in rows.items()}
+
+
+def imitate(net, data):
+    """Politique : annonce du bot ; valeur : points du siege. Le dernier dixieme des donnes sert de controle."""
+    opt = torch.optim.Adam(net.parameters(), lr=IMITATION_LR)
+    n = len(data["action"]) * 9 // 10
+    total, step = IMITATION_EPOCHS * math.ceil(n / MINIBATCH), 0
+
+    def log_probs(idx):
+        logits, value = net(data["obs"][idx])
+        return torch.log_softmax(logits.masked_fill(~data["mask"][idx], -1e9), 1), value
+
+    for _ in range(IMITATION_EPOCHS):
+        for idx in torch.randperm(n).split(MINIBATCH):
+            for g in opt.param_groups:
+                g["lr"] = IMITATION_LR * (1 + math.cos(math.pi * step / total)) / 2
+            logp, value = log_probs(idx)
+            mask = data["mask"][idx]
+            chosen = logp.gather(1, data["action"][idx].unsqueeze(1)).squeeze(1)
+            others = logp.masked_fill(~mask, 0).sum(1) / mask.sum(1)
+            loss = -((1 - SMOOTHING) * chosen + SMOOTHING * others).mean() + ppo.VALUE_COEF * (
+                (value - data["ret"][idx] / bid_ppo.RETURN_SCALE) ** 2).mean()
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+            step += 1
+    with torch.no_grad():
+        logp, value = log_probs(slice(n, None))
+    ret = data["ret"][n:]
+    p = logp.exp()
+    return (float((logp.argmax(1) == data["action"][n:]).float().mean()), float(-(p * logp).sum(1).mean()),
+            1 - float((ret - value * bid_ppo.RETURN_SCALE).var() / ret.var()))
 
 
 def advantages(ret, last, values):
@@ -345,7 +442,8 @@ def main():
     p.add_argument("--minutes", type=float, default=45)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--weights", default="godot_weights_ingame")
-    p.add_argument("--start", choices=("chaude", "zero"), default="zero")
+    p.add_argument("--start", choices=("chaude", "zero", "imite-2x256", "imite-3x512r"), default="zero")
+    p.add_argument("--lessons", type=int, default=12000, help="depart imite : donnes du bot par processus")
     p.add_argument("--out", default="free_bid.pt")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--critic", choices=("oracle", "aveugle"), default="oracle")
@@ -355,7 +453,7 @@ def main():
     end = time.time() + 60 * a.minutes
     load_game_ai(a.weights)
     torch.manual_seed(a.seed)
-    net = warm_net() if a.start == "chaude" else new_net()
+    net = warm_net() if a.start == "chaude" else new_net(deep=a.start == "imite-3x512r")
     critic = oracle_critic.OracleCritic(net.trunk[0].in_features)
     opt, critic_opt = torch.optim.Adam(net.parameters(), lr=LR), torch.optim.Adam(critic.parameters(), lr=oracle_critic.LR)
     past, total, rounds, bilans = [], 0, 0, 0
@@ -374,12 +472,23 @@ def main():
                    "critic_optimizer": critic_opt.state_dict(), "rng": torch.get_rng_state(), "past": past, "deals": total,
                    "rounds": rounds, "bilans": bilans, "args": vars(a)}, a.out)
 
-    eval_s = 60 * a.minutes / 10
+    first_s, eval_s = 60 * a.minutes / 30, 60 * a.minutes / 6  # le bilan de fin decide, celui de depart situe
     context = mp.get_context("fork" if sys.platform != "win32" else "spawn")
     # shortcut: sous Windows, un seul processus (essai) ; passer a fork des que l'entrainement tourne sous Linux
     pool = context.Pool(a.workers) if sys.platform != "win32" else type("Seq", (), {"map": staticmethod(lambda f, xs: [f(x) for x in xs])})
+    if not rounds and a.start.startswith("imite"):
+        t = time.time()
+        parts = pool.map(lessons, [(970_000_000 + a.seed * 1000 + i, a.lessons) for i in range(a.workers)])
+        data = {k: torch.cat([torch.from_numpy(d[k]) for _, d in parts]) for k in parts[0][1]}
+        collected = time.time() - t
+        torch.set_num_threads(a.workers)
+        same, entropy, explained = imitate(net, data)
+        print("imitation : %d annonces du bot (%d sans equivalent), meme annonce %.1f %%, entropie %.3f, part des points expliquee %.2f "
+              "(collecte %.0f s, apprentissage %.0f s)" % (len(data["action"]), sum(n for n, _ in parts), 100 * same, entropy, explained,
+                                                           collected, time.time() - t - collected), flush=True)
+        del parts, data
     if not rounds:
-        bilan(pool, a.workers, net, "depart (%s)" % a.start, eval_s, bilans)
+        bilan(pool, a.workers, net, "depart (%s)" % a.start, first_s, bilans)
         bilans += 1
     while time.time() < end - eval_s - 1.5 * ROUND_SECONDS:
         rng = random.Random(a.seed * 10_000_000 + rounds)

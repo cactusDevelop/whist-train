@@ -81,10 +81,51 @@ for _ in range(1500):
         assert b.keep_trou(seat) if c == t.ACTION_PASS and b.can_keep_trou(seat) else expert_bot.apply_choice(b, seat, c)
 assert jumps > 0
 
+# Imitation : chaque annonce retenue refait exactement celle du bot ; les annonces sans equivalent restent rares.
+kept = lost = replayed = 0
+for _ in range(300):
+    hands, dealer, trou = next(source)
+    taught, trace = [], []
+    ref = t.auction({}, hands, dealer, trou, trace=trace, taught=taught)
+    assert len(taught) == len(trace)
+    lost += sum(row[3] is None for row in taught)
+    kept += len(taught)
+    dead = any(row[3] == t.ACTION_PASS and not isinstance(said[1], tuple) and said[1] != t.ACTION_PASS for row, said in zip(taught, trace))
+    if not dead and all(row[3] is not None for row in taught):
+        replayed += 1
+        b = t.Bidding(dealer)
+        if trou is not None:
+            members = (trou["declarer"], trou["partner"])
+            b.seed_trou(trou, tuple(s for s in members if s in expert_bot.trou_speakers(trou, hands)))
+        for seat, obs, mask, action in taught:
+            assert b.turn == seat and mask[action]
+            c = t.to_apply(b, seat, action)
+            assert b.keep_trou(seat) if c == t.ACTION_PASS and b.can_keep_trou(seat) else expert_bot.apply_choice(b, seat, c)
+        assert t.same_auction(b, ref)
+assert lost < 0.002 * kept and replayed > 150, (lost, kept, replayed)
+# Les deux tailles apprennent a imiter, et se rechargent a l'identique depuis leur etat.
+skipped, data = t.lessons((5, 150))
+data = {k: torch.from_numpy(v).repeat_interleave(8, 0) for k, v in data.items()}  # assez de pas pour apprendre ces lignes
+torch.manual_seed(0)
+for deep in (False, True):
+    small = t.new_net(deep)
+    t.imitate(small, data)
+    with torch.no_grad():
+        logits = small(data["obs"])[0].masked_fill(~data["mask"], -1e9)
+        assert (logits.argmax(1) == data["action"]).float().mean() > 0.7
+        assert torch.equal(t.load(small.state_dict())(data["obs"])[0], small(data["obs"])[0])
+        # Meme calcul que le reseau retenu par l'essai 1.
+        if deep:
+            from scripts.offline_inputs import Predictor
+            ref = Predictor(data["obs"].shape[1], "3x512r")
+            ref.layers.load_state_dict(small.trunk.state_dict())
+            ref.out.load_state_dict(small.value_head.state_dict())
+            assert torch.allclose(ref(data["obs"]), small(data["obs"])[1], atol=1e-5)
+
 # Siege "plain" : le profil de la table est remis en place ensuite.
 expert_bot.set_bid_params(expert_bot.PROFILES["joueur_0927"])
 hands, dealer, trou = next(source)
 t.auction({}, hands, dealer, trou, plain=0)
 assert expert_bot.PROPOSE_MIN == 5
 expert_bot.set_bid_params({})
-print("OK (%d bluffs forces, %d sauts de misere)" % (forced_n, jumps))
+print("OK (%d bluffs forces, %d sauts de misere, %d annonces du bot sans equivalent sur %d)" % (forced_n, jumps, lost, kept))
