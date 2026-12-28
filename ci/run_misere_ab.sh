@@ -31,6 +31,17 @@ if [[ "${AB_PART:-}" == bluffia_* ]]; then
   python -u scripts/bluff_vs_ai.py --state free_bid.pt --minutes "${FREE_MINUTES:-15}" --workers 4 --weights godot_weights_ingame
   exit 0
 fi
+# part=table_<variantes|humain>_<graine> : IA libre de 11 h, variantes ou table avec un humain simule (scripts/free_bid_table.py). Mesure
+# seule ; FREE_MINUTES = donnes (100000 par defaut).
+if [[ "${AB_PART:-}" == table_* ]]; then
+  IFS=_ read -r _ TMODE TSEED <<< "$AB_PART"
+  F=free_bid-chaude_aveugle_0.01_0_1.pt.enc
+  gh release download checkpoint-latest -p "$F" -D .
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in "$F" -out free_bid.pt
+  python -u scripts/test_free_bid_table.py
+  python -u scripts/free_bid_table.py --state free_bid.pt --mode "$TMODE" --deals "${FREE_MINUTES:-100000}" --workers 4 --weights godot_weights_ingame --seed "$TSEED"
+  exit 0
+fi
 # part=entrees_<graine> (scripts/offline_inputs.py) ou variance_<graine> (scripts/grad_variance.py) : mesures sur le reseau d'enchere
 # libre de cette graine, jamais modifie.
 if [[ "${AB_PART:-}" == entrees_* || "${AB_PART:-}" == variance_* ]]; then

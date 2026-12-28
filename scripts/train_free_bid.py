@@ -189,12 +189,15 @@ def bot_action(b, seat, choice, mask):
     return choice if choice is not None and mask[choice] else None
 
 
-def auction(ai, hands, dealer, trou, steps=None, seen=None, forced=None, bluffs=None, plain=None, trace=None, taught=None):
+def auction(ai, hands, dealer, trou, steps=None, seen=None, forced=None, bluffs=None, plain=None, trace=None, taught=None,
+            human=None, override=None):
     """ai : {siege: reseau}, les autres sieges sont des bots. steps[siege] : decisions a apprendre. seen : compteurs de
     comportement de l'IA. forced / bluffs : comme scripts/bluff_ab.py (bluffeur impose, puis couche ; occasions relevees).
     plain : siege tenu par le bot du jeu, quel que soit le profil actif de la table.
     trace : liste remplie de (siege, annonce, contrat en tete avant l'annonce).
-    taught : liste remplie de (siege, observation, masque, id de l'annonce du bot ou None)."""
+    taught : liste remplie de (siege, observation, masque, id de l'annonce du bot ou None).
+    human : (siege, profil), humain simule : regles du profil, ni routage ni reseau. override(b, siege, masque, annonce) -> annonce
+    de l'IA gardee ou remplacee."""
     b = Bidding(dealer)
     if trou is not None:
         members = (trou["declarer"], trou["partner"])
@@ -210,11 +213,17 @@ def auction(ai, hands, dealer, trou, steps=None, seen=None, forced=None, bluffs=
             obs = torch.tensor(full_observation(b, seat, hand), dtype=torch.float32)
             with torch.no_grad():
                 action, logp, value = ai[seat].act(obs, mask)
+            if override is not None:
+                action = override(b, seat, mask, action)
             choice = to_apply(b, seat, action)
             if steps is not None and seat in steps:
                 steps[seat].append((obs, mask, action, logp, value))
             if seen is not None and (steps is None or seat in steps):
                 record(seen, b, seat, hand, action)
+        elif human is not None and seat == human[0]:
+            expert_bot.set_bid_params(human[1])
+            choice = expert_bot.choose_bid(b, seat, hand)
+            expert_bot.set_bid_params({})
         elif seat == plain:
             field = {k: getattr(expert_bot, k) for k in expert_bot._BID_DEFAULTS}
             expert_bot.set_bid_params({})
