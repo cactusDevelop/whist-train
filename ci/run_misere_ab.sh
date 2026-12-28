@@ -44,6 +44,20 @@ if [[ "${AB_PART:-}" == table_* ]]; then
   if [ "$TMODE" = humain ]; then gh release upload checkpoint-latest "table_humain_$TSEED.csv.gz" --clobber; fi
   exit 0
 fi
+# part=humainpilote_<graine> : table avec l'humain simule, la copie du pilote a la place de l'IA de 11 h. Mesure seule.
+if [[ "${AB_PART:-}" == humainpilote_* ]]; then
+  TSEED="${AB_PART#*_}"
+  for F in free_bid-chaude_aveugle_0.01_0_1 free_bid-pilote_1; do
+    gh release download checkpoint-latest -p "$F.pt.enc" -D .
+    openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in "$F.pt.enc" -out "$F.pt"
+  done
+  python -c "import torch; a = torch.load('free_bid-chaude_aveugle_0.01_0_1.pt', map_location='cpu'); a['net'] = torch.load('free_bid-pilote_1.pt', map_location='cpu')['net']; torch.save(a, 'free_bid.pt')"
+  python -u scripts/test_free_bid_table.py
+  python -u scripts/free_bid_table.py --state free_bid.pt --mode humain --deals "${FREE_MINUTES:-100000}" --workers 4 --weights godot_weights_ingame --seed "$TSEED" \
+    --raw "table_humainpilote_$TSEED.csv.gz"
+  gh release upload checkpoint-latest "table_humainpilote_$TSEED.csv.gz" --clobber
+  exit 0
+fi
 # part=marge_<bots|IA>_<graine> : marge restante aux encheres de l'IA libre de 11 h (scripts/bid_margin.py). Mesure seule ;
 # FREE_MINUTES = donnes (18000 par defaut).
 if [[ "${AB_PART:-}" == marge_* ]]; then
