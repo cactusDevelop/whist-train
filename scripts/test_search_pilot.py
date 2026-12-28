@@ -20,7 +20,7 @@ torch.set_num_threads(1)
 net = load(warm_net().state_dict())
 m.BLOCK = 12
 m.STATE.update(net=net, tries=16, keep=4, shapes=collections.defaultdict(lambda: 1.0))
-s.STATE["net"] = net
+s.STATE.update(net=net, epochs=s.EPOCHS)
 
 # Le rejeu sans simulation retrouve les memes decisions, et refuse des lignes modifiees.
 blocks = []
@@ -59,7 +59,7 @@ for mode, strength in (("nettes", 1.0), ("notes", 10.0)):
     (_, new), = s.learn(d, rows, mode, strength, (30,), 1)
     assert s.loss_of(new, d, rows, mode, strength) < s.loss_of(net, d, rows, mode, strength)
 assert all(torch.equal(v, net.state_dict()[k]) for k, v in before.items())
-assert len(s.fold((("IA", 13), "nettes", 1.0))) == len(s.EPOCHS)
+assert len(s.fold(([("IA", 13)], "nettes", 1.0))) == len(s.EPOCHS)
 
 # Donnes neuves : une copie identique ne change rien.
 s.FRESH_BLOCK = 15

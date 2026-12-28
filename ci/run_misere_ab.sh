@@ -44,18 +44,72 @@ if [[ "${AB_PART:-}" == table_* ]]; then
   if [ "$TMODE" = humain ]; then gh release upload checkpoint-latest "table_humain_$TSEED.csv.gz" --clobber; fi
   exit 0
 fi
-# part=humainpilote_<graine> : table avec l'humain simule, la copie du pilote a la place de l'IA de 11 h. Mesure seule.
+# Reseau de depart d'un tour : 0 (essai de la chaine) et 1 = IA de 11 h ; 2 = copie du pilote ; 3 = copie du tour 2.
+tour_base() { case "$1" in 0|1) echo chaude_aveugle_0.01_0_1 ;; 2) echo pilote_1 ;; 3) echo tour_2 ;; *) return 1 ;; esac; }
+fetch_state() {
+  gh release download checkpoint-latest -p "free_bid-$1.pt.enc" -D . --clobber
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in "free_bid-$1.pt.enc" -out "$2"
+}
+# part=humainpilote_<graine>[_<copie>] : table avec l'humain simule, une copie (pilote_1 par defaut) a la place de l'IA de 11 h. Mesure seule.
 if [[ "${AB_PART:-}" == humainpilote_* ]]; then
-  TSEED="${AB_PART#*_}"
-  for F in free_bid-chaude_aveugle_0.01_0_1 free_bid-pilote_1; do
-    gh release download checkpoint-latest -p "$F.pt.enc" -D .
-    openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in "$F.pt.enc" -out "$F.pt"
-  done
-  python -c "import torch; a = torch.load('free_bid-chaude_aveugle_0.01_0_1.pt', map_location='cpu'); a['net'] = torch.load('free_bid-pilote_1.pt', map_location='cpu')['net']; torch.save(a, 'free_bid.pt')"
+  IFS=_ read -r _ TSEED COPIE <<< "$AB_PART"
+  fetch_state chaude_aveugle_0.01_0_1 base.pt
+  fetch_state "${COPIE:-pilote_1}" copie.pt
+  python -c "import torch; a = torch.load('base.pt', map_location='cpu'); a['net'] = torch.load('copie.pt', map_location='cpu')['net']; torch.save(a, 'free_bid.pt')"
   python -u scripts/test_free_bid_table.py
   python -u scripts/free_bid_table.py --state free_bid.pt --mode humain --deals "${FREE_MINUTES:-100000}" --workers 4 --weights godot_weights_ingame --seed "$TSEED" \
-    --raw "table_humainpilote_$TSEED.csv.gz"
-  gh release upload checkpoint-latest "table_humainpilote_$TSEED.csv.gz" --clobber
+    --raw "table_$AB_PART.csv.gz"
+  gh release upload checkpoint-latest "table_$AB_PART.csv.gz" --clobber
+  exit 0
+fi
+# part=notes_<tour>_<bots|IA>_<graine> : notes simulees des decisions du reseau de depart de ce tour. FREE_MINUTES = duree.
+if [[ "${AB_PART:-}" == notes_* ]]; then
+  IFS=_ read -r _ TOUR TTABLE TSEED <<< "$AB_PART"
+  fetch_state "$(tour_base "$TOUR")" free_bid.pt
+  python -u scripts/test_bid_margin.py
+  RAW="marge_${TTABLE}_$TSEED.jsonl.gz"
+  python -u scripts/bid_margin.py --state free_bid.pt --table "$TTABLE" --deals 60000 --minutes "$FREE_MINUTES" --workers 4 \
+    --weights godot_weights_ingame --seed "$TSEED" --raw "$RAW"
+  gh release upload checkpoint-latest "$RAW" --clobber
+  exit 0
+fi
+# part=tour_<n> : attend les notes du tour (FREE_MINUTES = leur duree), apprend, juge sur donnes neuves (scripts/search_pilot.py --tour).
+# Reussi : table avec l'humain simule, et tour suivant si ci/tours_stop_at (UTC) laisse le temps. tour_0 : essai de la chaine, sans suite.
+if [[ "${AB_PART:-}" == tour_* ]]; then
+  TOUR="${AB_PART#tour_}"
+  names() { for g in $(seq 1 8); do echo "marge_bots_$(($1 * 10 - 10 + g)).jsonl.gz"; done; for g in $(seq 1 6); do echo "marge_IA_$(($1 * 10 - 10 + g)).jsonl.gz"; done; }
+  if [ "$TOUR" = 0 ]; then WANT=$'marge_bots_1.jsonl.gz\nmarge_IA_1.jsonl.gz'; MIN=2; BUDGET=9; else WANT=$(names "$TOUR"); MIN=8; BUDGET=55; fi
+  fetch_state "$(tour_base "$TOUR")" free_bid.pt
+  python -u scripts/test_search_pilot.py
+  END=$(( $(date +%s) + 60 * (FREE_MINUTES + 35) ))
+  while :; do
+    ASSETS=$(gh release view checkpoint-latest --json assets -q '.assets[]|select(.state=="uploaded")|.name' || true)
+    HAVE=$(grep -xF "$WANT" <<< "$ASSETS" || true)
+    N=$(grep -c . <<< "$HAVE" || true)
+    if [ "$N" -ge "$(wc -l <<< "$WANT")" ] || [ "$(date +%s)" -gt "$END" ]; then break; fi
+    sleep 60
+  done
+  echo "notes presentes : $N"
+  if [ "$N" -lt "$MIN" ]; then echo "ARRET : pas assez de notes"; exit 1; fi
+  mkdir -p notes
+  for f in $HAVE; do gh release download checkpoint-latest -p "$f" -D notes; done
+  python -u scripts/search_pilot.py --tour "$((TOUR == 0 ? 2 : TOUR))" --state free_bid.pt --raw notes/*.jsonl.gz --out copie.pt --minutes "$BUDGET" --workers 4 \
+    --weights godot_weights_ingame | tee verdict.txt
+  [ "$TOUR" = 0 ] && exit 0
+  openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:STATE_KEY -in copie.pt -out "free_bid-tour_$TOUR.pt.enc"
+  gh release upload checkpoint-latest "free_bid-tour_$TOUR.pt.enc" --clobber
+  grep -q "^VERDICT : REUSSI" verdict.txt || { echo "pas de suite"; exit 0; }
+  for g in 1 2; do gh workflow run train.yml -f mode=misere_ab -f part="humainpilote_${g}_tour_$TOUR" -f minutes=100000; done
+  # reste apres les notes : tests et mise en place 10, apprentissage 55, humain simule 45, marge 10
+  left=$(( ( $(date -u -d "$(cat ci/tours_stop_at)" +%s) - $(date -u +%s) ) / 60 - 120 ))
+  if [ "$TOUR" != 2 ] || [ "$left" -lt 40 ]; then echo "pas de tour suivant (reste $left min)"; exit 0; fi
+  [ "$left" -gt 150 ] && left=150
+  NEXT=$((TOUR + 1))
+  for f in $(names "$NEXT"); do
+    IFS=_ read -r _ t g <<< "${f%.jsonl.gz}"
+    gh workflow run train.yml -f mode=misere_ab -f part="notes_${NEXT}_${t}_$g" -f minutes="$left"
+  done
+  gh workflow run train.yml -f mode=misere_ab -f part="tour_$NEXT" -f minutes="$left"
   exit 0
 fi
 # part=marge_<bots|IA>_<graine> : marge restante aux encheres de l'IA libre de 11 h (scripts/bid_margin.py). Mesure seule ;

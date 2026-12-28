@@ -8,6 +8,9 @@ docs/conseils/council-methode-enchere-libre-20261228.md. Criteres ecrits avant l
    l'ecart a l'origine (KL), pour moyenner le bruit d'une decision a l'autre.
 3. La copie apprise sur les 6 runs joue des donnes neuves contre le reseau d'origine, memes donnes et memes tirages.
 
+--tour N : iterations suivantes (la copie devient le reseau de depart, notee par une nouvelle simulation) : « notes » seulement, plus fort
+et plus long, donnes neuves propres a chaque tour. Affiche VERDICT : REUSSI / NON TRANCHE / ECHOUE.
+
 Usage : python -u scripts/search_pilot.py --state free_bid.pt --raw marge_bots_1.jsonl.gz ... --out pilote.pt
 """
 
@@ -25,19 +28,23 @@ import time
 
 sys.path.insert(0, ".")
 
+import numpy as np
 import torch
 
 from agents.checkpoint_io import safe_save
 from engine.bidding import NUM_BID_ACTIONS, Bidding
 from scripts import bid_margin as m
 from scripts.expert_bid_ab import load_game_ai
-from scripts.free_bid_table import line
+from scripts.free_bid_table import clustered, line
 from scripts.raise_on_top_ab import points
 from scripts.train_free_bid import LR, MINIBATCH, auction, deals, full_observation, legal_mask, load, next_pack, same_auction
 
 C = 1.5  # seuil retenu par la mesure 3
 EPOCHS = (2, 5, 10)
 SETTINGS = [("nettes", x) for x in (0.3, 1.0, 3.0)] + [("notes", x) for x in (3.0, 10.0, 30.0)]  # poids des corrections ; points par unite de KL
+NEXT_EPOCHS, NEXT_SETTINGS = (5, 10, 20), [("notes", x) for x in (0.5, 1.0, 2.0, 3.0)]  # tours suivants : au-dela du bord choisi par le pilote
+FOLDS = 5
+GOAL = 0.05
 FRESH_SEED = 1_990_000_000
 FRESH_BLOCK = 200
 STATE = {}  # herite par fork
@@ -68,7 +75,7 @@ def replay_block(args):
                 step = next(steps, None)
                 if step is None or step["tiree"] != action or abs(step["p"] - float(probs[action])) > 1e-3:
                     return None
-                out.append((k, full_observation(before, seat, hands[seat]), legal_mask(before, seat, hands[seat]).tolist(), step))
+                out.append((k, np.array(full_observation(before, seat, hands[seat]), dtype=np.float32), legal_mask(before, seat, hands[seat]).numpy(), step))
             if next(steps, None) is not None:
                 return None
         item = source.send(next_pack(b, points(b, hands, dealer)[1], dealer))
@@ -80,7 +87,7 @@ def tensors(blocks, net):
     flat = [(run, seed, k, obs, mask, step) for run, seed, rows in blocks for k, obs, mask, step in rows]
     n = len(flat)
     d = {"run": [x[0] for x in flat], "deal": [(x[1], x[2]) for x in flat],
-         "obs": torch.tensor([x[3] for x in flat], dtype=torch.float32), "mask": torch.tensor([x[4] for x in flat]),
+         "obs": torch.from_numpy(np.stack([x[3] for x in flat])), "mask": torch.from_numpy(np.stack([x[4] for x in flat])),
          "action": torch.tensor([x[5]["tiree"] for x in flat]), "target": torch.full((n,), -1)}
     d["note"], d["real"], d["noted"] = torch.zeros(n, NUM_BID_ACTIONS), torch.zeros(n, NUM_BID_ACTIONS), torch.zeros(n, NUM_BID_ACTIONS, dtype=torch.bool)
     pick = m.search_rule(C)
@@ -149,13 +156,13 @@ def one_change(d, rows, new):
 
 
 def fold(args):
-    """Apprend sans le run tenu a part, le note dessus."""
+    """Apprend sans les runs tenus a part, note dessus."""
     held, mode, strength = args
     d = STATE["data"]
-    out_of = torch.tensor([r == held for r in d["run"]])
+    out_of = torch.tensor([r in held for r in d["run"]])
     test = out_of.nonzero().flatten()
     out = []
-    for e, net in learn(d, (~out_of).nonzero().flatten(), mode, strength, EPOCHS, 1):
+    for e, net in learn(d, (~out_of).nonzero().flatten(), mode, strength, STATE["epochs"], 1):
         value, changed, unseen = one_change(d, test, log_policy(net, d["obs"][test], d["mask"][test]))
         out.append(((mode, strength, e), held, dict(value), changed, unseen))
     return out
@@ -201,6 +208,7 @@ def main():
     p.add_argument("--raw", nargs="+", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--minutes", type=float, default=50, help="plus aucune donne neuve commencee apres")
+    p.add_argument("--tour", type=int, default=1)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--weights", default="godot_weights_ingame")
     a = p.parse_args()
@@ -209,6 +217,7 @@ def main():
     torch.set_grad_enabled(False)
     torch.set_num_threads(1)
     STATE["net"] = load(torch.load(a.state, map_location="cpu")["net"])
+    STATE["epochs"], settings = (EPOCHS, SETTINGS) if a.tour == 1 else (NEXT_EPOCHS, NEXT_SETTINGS)
     ctx = mp.get_context("fork")
 
     blocks, bad, total, lengths = [], 0, 0, {}
@@ -231,9 +240,10 @@ def main():
         return [(seed, value.get((seed, k), 0.0)) for (run, seed), n in lengths.items() if run[0] == table for k in range(n)]
 
     runs = sorted(set(d["run"]))
+    groups = [[r] for r in runs] if a.tour == 1 else [g for g in (runs[i::FOLDS] for i in range(FOLDS)) if g]
     results = collections.defaultdict(lambda: [{}, 0.0, 0.0])
     with ctx.Pool(a.workers) as pool:
-        for part in pool.imap(fold, [(r, *s) for s in SETTINGS for r in runs]):
+        for part in pool.imap(fold, [(g, *s) for s in settings for g in groups]):
             for setting, _, value, changed, unseen in part:
                 acc = results[setting]
                 acc[0].update(value)
@@ -257,7 +267,7 @@ def main():
     rows, i = [], 0
     with ctx.Pool(a.workers) as pool:
         while not rows or time.time() - start < 60 * a.minutes:
-            for part in pool.imap(fresh_block, [FRESH_SEED + j for j in range(i, i + 4 * a.workers)]):
+            for part in pool.imap(fresh_block, [FRESH_SEED + (a.tour - 1) * 1_000_000 + j for j in range(i, i + 4 * a.workers)]):
                 rows += part
             i += 4 * a.workers
     print("=== PILOTE : copie contre original, donnes neuves, %.0f s ===" % (time.time() - start))
@@ -265,6 +275,13 @@ def main():
         mine = [x for x in rows if x[0] == table]
         line("table %s, points par donne" % table, [(b, v) for _, b, v, _ in mine])
         print("      encheres differentes %.1f %%" % (100 * sum(x[3] for x in mine) / len(mine)))
+    z = {}
+    for table in ("bots", "IA"):
+        n, mean, se = clustered([(None, b, v) for t, b, v, _ in rows if t == table])
+        z[table] = mean, se
+    (gain, se), (ia, ia_se) = z["bots"], z["IA"]
+    print("VERDICT : " + ("ECHOUE" if gain + 1.645 * se < GOAL or ia < -2 * ia_se else
+                          "REUSSI" if gain >= GOAL and gain > 2 * se else "NON TRANCHE"))
     print("SEARCH_PILOT_DONE")
 
 
