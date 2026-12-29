@@ -29,12 +29,13 @@ from scripts import parole_ab as ab
 from scripts.expert_bid_ab import load_game_ai
 from scripts.parole_table import per_deal
 from scripts.raise_on_top_ab import points
+from scripts.train import declarer_role_and_seats
 
 SEED = 3_500_000_000  # jamais vues
 NOW, NEXT = "actuelle", "prochaine"
 ARMS = {NOW: (False, False), "routage seul": (True, False), "passe parole seul": (False, True), NEXT: (True, True)}  # (routage, passe parole)
 FIELDS = ("donnes", "points du joueur", "dont quand il defend", "annonces", "encheres changees", "passe generale")
-KINDS = ("emballage", "solo", "misere", "trou")  # puis, par version : nombre et reussis, contrats des bots seuls (declarant bot)
+KINDS = ("emballage", "solo", "misere", "trou")  # puis, par version : nombre et reussis, contrats joues par des bots, le joueur en defense
 
 
 def decide(b, seat, hand, human, routed, parole):
@@ -81,13 +82,13 @@ def chunk(args):
                     ref_log = log
                     pack = gather_played(game, dealer) if game is not None else None
                 c = b.locked_contract
-                camp = () if c is None else {c.get("declarer"), c.get("spokesperson"), c.get("partner")}
+                camp = () if c is None else declarer_role_and_seats(c)[1]
                 for i, x in enumerate((1, pts[human], 0 if human in camp else pts[human], len(log), log != ref_log, b.general_pass)):
                     out[arm][i] += x
-                if c is not None and c["type"] in KINDS and c["declarer"] != human:
+                if camp and human not in camp:
                     k = len(FIELDS) + 2 * KINDS.index(c["type"])
                     out[arm][k] += 1
-                    out[arm][k + 1] += pts[c["declarer"]] > 0
+                    out[arm][k + 1] += max(pts[s] for s in camp) > 0
         rows += [["%d-%d" % (seed, block), arm, *v] for arm, v in out.items()]
         block += 1
     return rows
@@ -104,7 +105,7 @@ def report(files):
                 100 * per_deal(rows, arm, 6)[0], 100 * per_deal(rows, arm, 7, minus)[0]))
         for arm in ARMS:
             t = [sum(r[2 + i] for r in rows if r[1] == arm) for i in range(len(FIELDS) + 2 * len(KINDS))]
-            print("  %-18s declarant bot, pour 100 donnes : %s" % (arm, " ; ".join("%s %.1f (reussi %.1f %%)" % (
+            print("  %-18s joueur en defense, pour 100 donnes : %s" % (arm, " ; ".join("%s %.1f (reussi %.1f %%)" % (
                 kind, 100 * t[len(FIELDS) + 2 * i] / t[0], 100 * t[len(FIELDS) + 2 * i + 1] / max(1, t[len(FIELDS) + 2 * i])) for i, kind in enumerate(KINDS))))
 
 
