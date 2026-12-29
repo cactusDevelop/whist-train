@@ -75,6 +75,15 @@ if [[ "${AB_PART:-}" == partenaire_* || "${AB_PART:-}" == partenairedetail_* || 
   gh release upload checkpoint-latest "$AB_PART.csv.gz" --clobber
   exit 0
 fi
+# part=plafond_<n> : gain au mieux d'une IA qui connait le taux de bluff (scripts/bluff_ceiling.py). Mesure seule ; FREE_MINUTES = donnes.
+if [[ "${AB_PART:-}" == plafond_* ]]; then
+  fetch_state tour_3 free_bid.pt
+  python -u scripts/test_bluff_ceiling.py
+  python -u scripts/bluff_ceiling.py --state free_bid.pt --deals "${FREE_MINUTES:-12500}" --part "${AB_PART#*_}" --workers 4 \
+    --weights godot_weights_ingame --raw "$AB_PART.json.gz"
+  gh release upload checkpoint-latest "$AB_PART.json.gz" --clobber
+  exit 0
+fi
 # part=duelcoriaces_<n> : tour 3 contre la graine 1 en place dans « Coriaces » (scripts/duel_free.py). Mesure seule ; FREE_MINUTES = donnes.
 if [[ "${AB_PART:-}" == duelcoriaces_* ]]; then
   fetch_state chaude_aveugle_0.01_0_1 ancienne.pt
