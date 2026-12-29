@@ -14,7 +14,7 @@ from scripts.train_free_bid import warm_net
 load_game_ai(sys.argv[1] if len(sys.argv) > 1 else "godot_weights_ingame")
 torch.set_grad_enabled(False)
 net = warm_net().eval()
-f.STATE.update({"telle quelle": f.Player(net, 1.0)})
+f.STATE.update({"telle quelle": f.Player(net, 1.0), "arms": h.ARMS})
 
 # Bras bots et IA : exactement ceux de free_bid_table, donnes et points.
 seed = h.SEED + 599_000_000
@@ -49,4 +49,13 @@ pack = {"declarer": 0, "partner": 2}
 assert h.author([(2, ACTION_RAISE, None), (2, ACTION_PASS_PAROLE, None), (0, (expert_bot.RAISE_TO, 11), None), (0, ACTION_PASS, None)], pack, 0) == ("humain", "montee", "rien")
 assert h.author([(0, ACTION_RAISE, None), (2, ACTION_RAISE, None), (1, ACTION_RAISE, None)], pack, 0)[0] == "partenaire"
 h.report(rows)
+
+# Detail : bras communs identiques ; une seule des deux corrections suffit quand l'autre n'a rien change.
+h.STATE["arms"] = h.DETAIL
+more = [r for x in range(3) for r in h.block(seed + 1 + x)]
+for a, b in zip(more, rows):
+    for arm in ("bots", "IA", "partenaire bot", "bots plafond 9"):
+        assert a[3][arm] == b[3][arm], arm
+assert any(r[3]["entree bot"]["pts"] != r[3]["IA"]["pts"] for r in more)
+h.report(more)
 print("OK")
