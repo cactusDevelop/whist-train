@@ -19,6 +19,8 @@ load_game_ai(sys.argv[1] if len(sys.argv) > 1 else "godot_weights_ingame")
 assert t.answers(11, 6, 0, "niveau") == 12 and t.respond("niveau", (t.PLAYER, 11, 12, 6, 0)) == 12 and t.respond("niveau", (t.PLAYER, 11, 12, 5, 0)) == t.PASS
 assert t.respond("3 plis", (t.NEW, 9, 10, 7, 0)) == 10 and t.respond("niveau", (t.NEW, 9, 10, 5, 1)) == 10
 assert t.respond("niveau, longueur comptee 1 de moins", (t.NEW, 9, 10, 5, 1)) == t.PASS and t.respond("3 plis, 2 des 9 en main", (t.NEW, 9, 10, 9, 0)) == 11
+assert t.respond("niveau", (t.NEW, 9, 10, 9, 0)) == 13 and t.respond("niveau, au minimum", (t.NEW, 9, 10, 9, 0)) == 10
+assert t.respond("niveau, au minimum", (t.NEW, 9, 10, 5, 0)) == t.PASS and t.respond("niveau, au minimum, 1 pli manquant", (t.NEW, 9, 10, 5, 0)) == 10
 
 # Rejouer une parole deja passee sans rien imposer redonne exactement l'enchere d'aujourd'hui, pour un bot comme pour un joueur.
 rng, seen, end = random.Random(4), {}, time.time() + 25
@@ -40,6 +42,7 @@ assert {t.NEW, t.SAID} <= set(seen)
 part = t.chunk((t.SEED + 1_000_001, time.time() + 15))
 assert part["cells"]
 t.report(t.load([part]))
+t.final(t.load([part]))
 
 # Totaux faits a la main : la bonne regle est choisie et le tableau trouve la meilleure reponse.
 cells = [[t.NEW, 9, 10, 6, 0, a, 300, g * 300, 0, 0, 0, 0, 0] for a, g in ((0, 0.0), (10, 5.0), (11, -1.0), (12, -2.0), (13, -3.0))]

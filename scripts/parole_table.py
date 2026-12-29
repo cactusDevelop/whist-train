@@ -32,6 +32,7 @@ from scripts.free_bid_table import clustered
 from scripts.raise_on_top_ab import points
 
 SEED = 3_300_000_000  # jamais vues
+RULES = ("niveau", *pa.MINIMUM)  # le 29/12 a 18 h 40 : pa.RULES
 FIELDS = ("donnes", "points du joueur", "points des bots", "annonces", "passes parole", "encheres changees")
 
 
@@ -65,7 +66,7 @@ def chunk(args):
     torch.set_num_threads(1)
     rng, pack, rows, block = random.Random(seed), None, [], 0
     while time.time() < deadline:
-        out = {rule: [0.0] * len(FIELDS) for rule in pa.RULES}
+        out = {rule: [0.0] * len(FIELDS) for rule in RULES}
         for _ in range(200):
             dealer, human = rng.randrange(NUM_PLAYERS), rng.randrange(NUM_PLAYERS)
             hands = deal_whisted(pack, dealer, rng)
@@ -77,7 +78,7 @@ def chunk(args):
             ref, game = points(ref_b, hands, dealer)
             pack = gather_played(game, dealer) if game is not None else None
             done = {}
-            for rule in pa.RULES:
+            for rule in RULES:
                 b, log = auction(hands, dealer, trou, human, rule)
                 key = tuple(log)
                 if log == ref_log:
@@ -105,8 +106,9 @@ def per_deal(rows, rule, column, minus=None):
 def report(files):
     for human in sorted({f["human"] for f in files}):
         rows = [r for f in files if f["human"] == human for r in f["rows"]]
-        print("=== joueur : %s, %d donnes ===" % (human, sum(r[2] for r in rows if r[1] == pa.RULES[0])))
-        for rule in pa.RULES:
+        rules = list(dict.fromkeys(r[1] for r in rows))
+        print("=== joueur : %s, %d donnes ===" % (human, sum(r[2] for r in rows if r[1] == rules[0])))
+        for rule in rules:
             mean, se = per_deal(rows, rule, 3)
             print("  %-38s points du joueur par donne %+.4f +-%.4f [%+.4f ; %+.4f] ; bots %+.4f ; pour 100 donnes : %+.1f annonces, %+.1f passes parole, %.1f encheres changees" % (
                 rule, mean, se, mean - 1.645 * se, mean + 1.645 * se, per_deal(rows, rule, 4)[0], *(100 * per_deal(rows, rule, c)[0] for c in (5, 6, 7))))

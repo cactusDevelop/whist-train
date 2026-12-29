@@ -30,6 +30,6 @@ for profile in ("joueur_1027", "joueur_0927", "bruite25"):
         changed += t.auction(hands, 0, trou, human, "niveau")[1] != log
 assert changed
 rows = t.chunk((t.SEED + 1_000_001, time.time() + 8))
-assert {r[1] for r in rows} == set(t.pa.RULES) and any(r[3] for r in rows)
+assert {r[1] for r in rows} == set(t.RULES) and any(r[3] for r in rows)
 t.report([{"human": "bruite25", "rows": rows + [["x" + r[0], *r[1:]] for r in rows]}])
 print("OK")

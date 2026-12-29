@@ -7,6 +7,7 @@ Totaux par processus et par case (cas, niveau atteint L, niveau a depasser T, pl
 
 Usage : python -u scripts/parole_answer.py --minutes 25 --seed 1 --raw reponse_1.json.gz
         python scripts/parole_answer.py --merge reponse_*.json.gz
+        python scripts/parole_answer.py --final --merge reponsede_*_1?.json.gz   (docs/mesures/minimum-passe-parole-20261229.md)
 """
 
 import argparse
@@ -50,6 +51,8 @@ def answers(level, sure, long, rule):
 
 
 RULES = ("3 plis", "3 plis, 2 des 9 en main", "niveau", "niveau, longueur comptee 1 de moins", "niveau, sans la longueur")
+# Meme calcul que « niveau », mais n'annoncer que le plus petit niveau qui passe devant ; valeur = plis manquants toleres.
+MINIMUM = {"niveau, au minimum": 0, "niveau, au minimum, 1 pli manquant": 1}
 
 
 def respond(rule, cell):
@@ -57,6 +60,8 @@ def respond(rule, cell):
     _, level, target, sure, long = cell
     if isinstance(rule, dict):
         return rule.get(cell[1:], respond("niveau", cell))
+    if rule in MINIMUM:
+        return target if answers(level, sure, long, "niveau") >= target - MINIMUM[rule] else PASS
     team = min(13, answers(level, sure, long, rule))
     return team if team >= target else PASS
 
@@ -230,6 +235,22 @@ def report(parts):
         print("  %d %d %d+%d -> %s (%s)" % (*k, table[k] or "couche", respond(best, (NEW, *k)) or "couche"))
 
 
+def final(parts):
+    """Regles fixees d'avance, donnes neuves : toutes les parts jugent."""
+    bots = (NEW, SAID)
+    print("%d donnes" % sum(p["deals"] for p in parts))
+    for rule in ("niveau", *MINIMUM):
+        print("=== %s ===" % rule)
+        show("parole passee par un bot", gain(parts, bots, rule))
+        if rule != "niveau":
+            show("  moins « niveau »", gain(parts, bots, rule, "niveau"))
+        show("parole passee par le joueur simule", gain(parts, (PLAYER,), rule))
+        show("main du proposeur, 9 a 13 plis", gain(parts, bots, rule, keep=lambda c: c[3] + c[4] >= 9))
+        show("joueur adverse, par cas ou il y en a un", gain(parts, bots, rule, columns=(3,), per=4))
+        t = [sum(x) for x in zip(*(totals(p, bots, rule) for p in parts))]
+        print("  repris %.1f %%, reussi %.1f %% de ces fois" % (100 * t[5] / max(1, t[0]), 100 * t[6] / max(1, t[5])))
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--minutes", type=float, default=25)
@@ -239,6 +260,7 @@ def main():
     p.add_argument("--human", default="joueur_1027", help="profil du joueur simule (expert_bot.PROFILES)")
     p.add_argument("--raw")
     p.add_argument("--merge", nargs="+")
+    p.add_argument("--final", action="store_true", help="avec --merge : juge « niveau » et la montee au minimum")
     a = p.parse_args()
     if a.merge:
         raw = []
@@ -246,7 +268,7 @@ def main():
             with gzip.open(path, "rt", encoding="utf8") as f:
                 raw += json.load(f)
         assert len({x["seed"] for x in raw}) == len(raw), "donnes en double"
-        return report(load(raw))
+        return (final if a.final else report)(load(raw))
     ab.HUMAN = expert_bot.PROFILES[a.human]  # avant le fork
     load_game_ai(a.weights)
     deadline = time.time() + 60 * a.minutes
