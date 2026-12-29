@@ -75,6 +75,18 @@ if [[ "${AB_PART:-}" == partenaire_* || "${AB_PART:-}" == partenairedetail_* || 
   gh release upload checkpoint-latest "$AB_PART.csv.gz" --clobber
   exit 0
 fi
+# part=tableparole_<profil>_<n> et part=reponsede_<profil>_<n> (profil : 1027, 0927, bruite25) : table entiere (scripts/parole_table.py) et
+# reponse du proposeur (scripts/parole_answer.py) avec un autre joueur simule. Mesures seules ; FREE_MINUTES = duree.
+if [[ "${AB_PART:-}" == tableparole_* || "${AB_PART:-}" == reponsede_* ]]; then
+  IFS=_ read -r PQUOI PROFIL PSEED <<< "$AB_PART"
+  case "$PROFIL" in 1027|0927) PROFIL="joueur_$PROFIL" ;; esac
+  case "$PROFIL" in joueur_1027) POFF=100 ;; joueur_0927) POFF=200 ;; *) POFF=300 ;; esac
+  if [ "$PQUOI" = tableparole ]; then S=parole_table; else S=parole_answer; fi
+  python -u "scripts/test_$S.py"
+  python -u "scripts/$S.py" --minutes "${FREE_MINUTES:-25}" --seed "$((POFF + PSEED))" --human "$PROFIL" --workers 4 --weights godot_weights_ingame --raw "$AB_PART.json.gz"
+  gh release upload checkpoint-latest "$AB_PART.json.gz" --clobber
+  exit 0
+fi
 # part=reponse_<n> : reponse d'un proposeur a qui on passe la parole (scripts/parole_answer.py). Mesure seule ; FREE_MINUTES = duree.
 if [[ "${AB_PART:-}" == reponse_* ]]; then
   python -u scripts/test_parole_answer.py

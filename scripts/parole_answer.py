@@ -236,6 +236,7 @@ def main():
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--weights", default="godot_weights_ingame")
     p.add_argument("--seed", type=int, default=1, help="numero de part")
+    p.add_argument("--human", default="joueur_1027", help="profil du joueur simule (expert_bot.PROFILES)")
     p.add_argument("--raw")
     p.add_argument("--merge", nargs="+")
     a = p.parse_args()
@@ -246,6 +247,7 @@ def main():
                 raw += json.load(f)
         assert len({x["seed"] for x in raw}) == len(raw), "donnes en double"
         return report(load(raw))
+    ab.HUMAN = expert_bot.PROFILES[a.human]  # avant le fork
     load_game_ai(a.weights)
     deadline = time.time() + 60 * a.minutes
     with mp.get_context("fork").Pool(a.workers) as pool:
