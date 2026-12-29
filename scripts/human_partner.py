@@ -196,6 +196,7 @@ def main():
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--weights", default="godot_weights_ingame")
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--first", type=int, default=0, help="premiere donne : decouper une graine en runs paralleles")
     p.add_argument("--raw", help="fichier .csv.gz, une ligne par donne, profil et bras")
     p.add_argument("--detail", action="store_true")
     p.add_argument("--libre", action="store_true")
@@ -206,7 +207,7 @@ def main():
     torch.set_num_threads(1)
     state = torch.load(a.state, map_location="cpu")["net"] if a.state else warm_net().state_dict()
     STATE["telle quelle"] = Player(load(state), 1.0)
-    seeds = [SEED + 500_000_000 + a.seed * 10_000_000 + i for i in range(a.deals // BLOCK)]  # memes donnes que free_bid_table
+    seeds = [SEED + 500_000_000 + a.seed * 10_000_000 + a.first // BLOCK + i for i in range(a.deals // BLOCK)]  # memes donnes que free_bid_table
     start, rows = time.time(), []
     pool = mp.get_context("fork").Pool(a.workers) if a.workers > 1 else None
     for i, part in enumerate(pool.imap(block, seeds) if pool else map(block, seeds), 1):
