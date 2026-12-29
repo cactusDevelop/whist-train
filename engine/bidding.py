@@ -841,8 +841,8 @@ def _hand_has_suit(hand, suit):
     return any(c // 13 == suit for c in hand)
 
 
-# whist-4-it WhistBidding.proposal_allowed (29/12/2026). False tant que le jeu ne l'a pas publie : fixtures et mesures d'avant.
-STRICT_PROPOSALS = False
+# whist-4-it 5209548a, WhistBidding.proposal_allowed (29/12/2026). False = ancienne regle : fixtures enregistrees et mesures d avant.
+STRICT_PROPOSALS = True
 
 
 def proposal_allowed(bidding, info):

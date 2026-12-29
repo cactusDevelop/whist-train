@@ -13,13 +13,14 @@ from scripts.expert_bid_ab import load_game_ai
 
 load_game_ai(sys.argv[1] if len(sys.argv) > 1 else "godot_weights_ingame")
 
-# Regles strictes : ni proposition derriere un Trou, ni emballage d'un joueur couche ; coupees par defaut.
+# Regles strictes : ni proposition derriere un Trou, ni emballage d'un joueur couche.
 every = [s * 13 + r for s in range(4) for r in (0, 5, 10)] + [12]
 b = Bidding(3)
 assert b.propose(0, 2) and b.apply(1, rules.ACTION_PASS) and b.apply(2, rules.ACTION_PASS)
 b.active[0] = False
 backs = rules._EMBALLER_BASE + 2
-assert not rules.STRICT_PROPOSALS and backs in legal_action_ids_with_hand(b, 3, every)
+rules.STRICT_PROPOSALS = False
+assert backs in legal_action_ids_with_hand(b, 3, every)
 rules.STRICT_PROPOSALS = True
 assert backs not in legal_action_ids_with_hand(b, 3, every)
 b.active[0] = True
