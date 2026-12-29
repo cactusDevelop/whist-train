@@ -841,6 +841,19 @@ def _hand_has_suit(hand, suit):
     return any(c // 13 == suit for c in hand)
 
 
+# whist-4-it WhistBidding.proposal_allowed (29/12/2026). False tant que le jeu ne l'a pas publie : fixtures et mesures d'avant.
+STRICT_PROPOSALS = False
+
+
+def proposal_allowed(bidding, info):
+    """Pas de proposition qu'aucun emballage ne sauverait (Trou) ; pas d'emballage d'un joueur couche."""
+    if info["action"] == "propose":
+        return bidding.emballage_entry_level(info["suit"]) is not None
+    if info["action"] == "emballer":
+        return bidding.active[bidding.pending_proposals[info["suit"]]]
+    return True
+
+
 def legal_action_ids_with_hand(bidding, seat, hand):
     """Comme Bidding.legal_action_ids(), plus la contrainte "minimum une
     carte de l'atout" pour propose/emballer -- NON geree par la classe
@@ -857,6 +870,8 @@ def legal_action_ids_with_hand(bidding, seat, hand):
     for action_id in ids:
         info = bid_action_to_dict(action_id)
         if info["action"] in ("propose", "emballer") and not _hand_has_suit(hand, info["suit"]):
+            continue
+        if STRICT_PROPOSALS and not proposal_allowed(bidding, info):
             continue
         out.append(action_id)
     return out

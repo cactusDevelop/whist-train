@@ -147,6 +147,9 @@ BID_SLIP = 0.0  # proba de se tromper d enchere : passe au lieu d annoncer, ou a
 PLAY_SLIP = 0.0  # proba de jouer une carte legale au hasard
 RAISE_ON_TOP = True  # relance / misere rejointe : toujours au-dessus du contrat en tete (docs/mesures/relances-20261226.md) ;
 # whist-4-it 7f369ae1. False = ancienne regle (fixtures et parties d avant le 26/12)
+# Reponse au passe parole elargi (scripts/parole_ab.py, docs/mesures/passe-parole-20261229.md) : neutre par defaut, mesure seule.
+PAROLE_ASSUMED = None  # plis que le proposeur suppose alors chez l'emballeur (None = deduits du niveau a depasser)
+PAROLE_CAP = None  # niveau maximal du proposeur a qui on passe la parole (None = RAISE_CAP)
 RAISE_MARGIN_AT = {}  # {("emballage", 9): 1, ("solo", 7): 1, ...} : relance vers ce niveau
 SOLO_MARGIN_AT = {}  # {8: 1} : solo d'entree a ce niveau
 # 12/11 (14e conseil) : regle STRUCTURELLE de releve. A la relance, les plis de cote estimes dans une couleur
@@ -811,8 +814,8 @@ def _respond_to_outbid(bidding, seat, hand, c, legal, by_kind):
         # proposeur, parole passee : l'emballeur a montre (niveau - 5) plis ;
         # une seule decision -> sauter directement au niveau que l'equipe porte
         # (il ne passe parole que s'il manque un pli pour depasser : il a montre `target - 1`)
-        shown = target - 1
-        team = min(EMBALLAGE_MAX_LEVEL, RAISE_CAP, raise_own + (shown - PROPOSER_ASSUMED) - RAISE_MARGIN)
+        shown = target - 1 if PAROLE_ASSUMED is None else PROPOSER_ASSUMED + PAROLE_ASSUMED
+        team = min(EMBALLAGE_MAX_LEVEL, PAROLE_CAP or RAISE_CAP, raise_own + (shown - PROPOSER_ASSUMED) - RAISE_MARGIN)
         while team >= target and RAISE_MARGIN_AT.get(("emballage", team), 0) and (
                 raise_own + (shown - PROPOSER_ASSUMED) - _raise_margin("emballage", team) < team):
             team -= 1

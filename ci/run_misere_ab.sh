@@ -75,6 +75,13 @@ if [[ "${AB_PART:-}" == partenaire_* || "${AB_PART:-}" == partenairedetail_* || 
   gh release upload checkpoint-latest "$AB_PART.csv.gz" --clobber
   exit 0
 fi
+# part=parole_<n> : passer la parole au proposeur au lieu de se coucher (scripts/parole_ab.py). Mesure seule ; FREE_MINUTES = duree.
+if [[ "${AB_PART:-}" == parole_* ]]; then
+  python -u scripts/test_parole_ab.py
+  python -u scripts/parole_ab.py --minutes "${FREE_MINUTES:-25}" --seed "${AB_PART#*_}" --workers 4 --weights godot_weights_ingame --raw "$AB_PART.json.gz"
+  gh release upload checkpoint-latest "$AB_PART.json.gz" --clobber
+  exit 0
+fi
 # part=legere_<n> : simuler 8 donnes avant d'annoncer, cartes de l'ExpertBot (scripts/light_search.py). Mesure seule ; FREE_MINUTES = duree.
 if [[ "${AB_PART:-}" == legere_* ]]; then
   fetch_state tour_3 free_bid.pt
