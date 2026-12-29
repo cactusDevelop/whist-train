@@ -58,4 +58,14 @@ for a, b in zip(more, rows):
         assert a[3][arm] == b[3][arm], arm
 assert any(r[3]["entree bot"]["pts"] != r[3]["IA"]["pts"] for r in more)
 h.report(more)
+
+# Montee libre : bras de base inchanges, l'humain monte parfois d'un cran et parfois saute, jamais une annonce illegale (auction leve).
+h.STATE["arms"] = h.LIBRE
+free = [r for x in range(8) for r in h.block(seed + 1 + x)]
+for a, b in zip(free, rows):
+    for arm in ("bots", "IA"):
+        assert a[3][arm] == b[3][arm], arm
+assert any(r[3]["bots" + h.FREE]["pts"] != r[3]["bots"]["pts"] for r in free)
+assert any(r[3]["bots" + h.FREE]["auteur"][:2] == ("humain", "montee") for r in free)
+h.report(free)
 print("OK")

@@ -196,7 +196,8 @@ def auction(ai, hands, dealer, trou, steps=None, seen=None, forced=None, bluffs=
     plain : siege tenu par le bot du jeu, quel que soit le profil actif de la table.
     trace : liste remplie de (siege, annonce, contrat en tete avant l'annonce).
     taught : liste remplie de (siege, observation, masque, id de l'annonce du bot ou None).
-    human : (siege, profil), humain simule : regles du profil, ni routage ni reseau. override(b, siege, masque, annonce) -> annonce
+    human : (siege, profil), humain simule : regles du profil, ni routage ni reseau. (siege, profil, reseau) : une fois lie dans un
+    emballage, ses annonces (monter d'un cran, sauter, passer) sont tirees par ce reseau. override(b, siege, masque, annonce) -> annonce
     de l'IA gardee ou remplacee."""
     b = Bidding(dealer)
     if trou is not None:
@@ -221,9 +222,15 @@ def auction(ai, hands, dealer, trou, steps=None, seen=None, forced=None, bluffs=
             if seen is not None and (steps is None or seat in steps):
                 record(seen, b, seat, hand, action)
         elif human is not None and seat == human[0]:
-            expert_bot.set_bid_params(human[1])
-            choice = expert_bot.choose_bid(b, seat, hand)
-            expert_bot.set_bid_params({})
+            ci = b.lie_contract_index[seat]
+            if len(human) > 2 and ci != -1 and b.contracts[ci]["type"] == "emballage":
+                obs = torch.tensor(full_observation(b, seat, hand), dtype=torch.float32)
+                with torch.no_grad():
+                    choice = to_apply(b, seat, human[2].act(obs, legal_mask(b, seat, hand))[0])
+            else:
+                expert_bot.set_bid_params(human[1])
+                choice = expert_bot.choose_bid(b, seat, hand)
+                expert_bot.set_bid_params({})
         elif seat == plain:
             field = {k: getattr(expert_bot, k) for k in expert_bot._BID_DEFAULTS}
             expert_bot.set_bid_params({})

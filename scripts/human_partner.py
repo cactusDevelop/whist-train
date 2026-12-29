@@ -8,6 +8,7 @@ Memes donnes que scripts/free_bid_table.py --mode humain (bras bots et IA identi
 --detail, a la place de sans parole et IA plafond 9 :
   entree bot : seulement la decision d'emballer l'humain ; montee bot : seulement les annonces une fois lie a lui ;
   partenaire bot plafond 9 : les deux corrections ensemble.
+--libre : l'humain garde les regles du profil pour entrer, mais ses montees en emballage sont tirees par l'IA libre (« montee libre »).
 Pour chaque emballage joue avec l'humain : qui a fixe le niveau, et au-dessus de quel contrat.
 
 Usage : python -u scripts/human_partner.py --state free_bid.pt --deals 100000 --seed 1 --raw partenaire_1.csv.gz
@@ -38,7 +39,12 @@ from scripts.train_free_bid import auction, bot_action, bot_bid, load, next_pack
 CAP = 9
 ARMS = ("bots", "IA", "partenaire bot", "sans parole", "bots plafond 9", "IA plafond 9")
 DETAIL = ("bots", "IA", "partenaire bot", "entree bot", "montee bot", "bots plafond 9", "partenaire bot plafond 9")
-CAPPED = " plafond 9"
+CAPPED, FREE = " plafond 9", " montee libre"
+LIBRE = ("bots", "IA", "bots" + FREE, "IA" + FREE, "partenaire bot" + FREE, "entree bot" + FREE)
+
+
+def suffix(arm):
+    return next((x for x in (CAPPED, FREE) if arm.endswith(x)), "")
 
 
 def tied(b, seat, human):
@@ -100,11 +106,13 @@ def block(seed):
         for profile in HUMANS:
             params, played, rows = expert_bot.PROFILES[profile], [], {}
             for arm in STATE["arms"]:
-                capped, free = arm.endswith(CAPPED), arm.removesuffix(CAPPED)
+                capped, free = arm.endswith(CAPPED), arm.removesuffix(suffix(arm))
                 if capped and "RAISE_CAP" not in params:  # deja a 9
                     rows[arm] = rows[free]
                     continue
                 human, trace = (seat, {**params, "RAISE_CAP": CAP} if capped else params), []
+                if arm.endswith(FREE):
+                    human += (STATE["telle quelle"],)
                 hook = HOOKS.get(free)
                 torch.manual_seed(draw)
                 b = auction({} if arm.startswith("bots") else ai, hands, dealer, trou, human=human, trace=trace, override=hook and hook(seat, hands))
@@ -147,15 +155,16 @@ def report(rows):
         capped = "RAISE_CAP" in expert_bot.PROFILES[profile]
         for arm in arms:
             if not arm.startswith("bots") and (capped or not arm.endswith(CAPPED)):
-                criteria(mine, "bots" + CAPPED * arm.endswith(CAPPED), arm)
+                criteria(mine, "bots" + suffix(arm), arm)
         for arm in arms:
-            if arm not in HOOKS:
+            ref = "IA" + suffix(arm)
+            if arm.removesuffix(suffix(arm)) not in HOOKS or ref not in arms:
                 continue
-            other = [r for r in mine if r[3][arm] is not r[3]["IA"] and (r[3][arm]["contrat"], r[3][arm]["decl"], r[3][arm]["pts"]) != (
-                r[3]["IA"]["contrat"], r[3]["IA"]["decl"], r[3]["IA"]["pts"])]
-            print("  %s contre IA : contrat ou points differents sur %.1f %% des donnes" % (arm, 100.0 * len(other) / len(mine)))
-            line("    ces donnes, points de l'humain", [(r[1], r[3][arm]["pts"][r[2]] - r[3]["IA"]["pts"][r[2]]) for r in other])
-        for arm in arms[:2]:
+            other = [r for r in mine if r[3][arm] is not r[3][ref] and (r[3][arm]["contrat"], r[3][arm]["decl"], r[3][arm]["pts"]) != (
+                r[3][ref]["contrat"], r[3][ref]["decl"], r[3][ref]["pts"])]
+            print("  %s contre %s : contrat ou points differents sur %.1f %% des donnes" % (arm, ref, 100.0 * len(other) / len(mine)))
+            line("    ces donnes, points de l'humain", [(r[1], r[3][arm]["pts"][r[2]] - r[3][ref]["pts"][r[2]]) for r in other])
+        for arm in [x for x in arms if x in ("bots", "IA", "bots" + FREE, "IA" + FREE)]:
             for role in ("proposeur", "emballeur"):
                 high = [r for r in mine if r[3][arm]["role"] == role and int(r[3][arm]["contrat"].split("-")[1]) >= 10]
                 print("  %s, humain %s, joue a 10 ou plus (n %d) : qui a fixe le niveau" % (arm, role, len(high)))
@@ -189,8 +198,9 @@ def main():
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--raw", help="fichier .csv.gz, une ligne par donne, profil et bras")
     p.add_argument("--detail", action="store_true")
+    p.add_argument("--libre", action="store_true")
     a = p.parse_args()
-    STATE["arms"] = DETAIL if a.detail else ARMS
+    STATE["arms"] = LIBRE if a.libre else DETAIL if a.detail else ARMS
     load_game_ai(a.weights)
     torch.set_grad_enabled(False)
     torch.set_num_threads(1)
