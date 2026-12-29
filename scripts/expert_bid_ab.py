@@ -232,11 +232,13 @@ def play_deal(hands, dealer, whisted, params_by_seat, ingame=False, human=None):
             e = expert_bot.choose_bid(bidding, seat, hands[seat])
             choice = game_ai.bid_route.route(e, game_ai.BIDDER.decide(bidding, seat, hands[seat]),
                                              hands[seat], route_cells(modes[seat]), bidding=bidding)
+            routed = choice != e
+            choice = expert_bot.parole_rule(bidding, seat, hands[seat], choice)
             count = ROUTE_STATS.setdefault(modes[seat] or "jeu", [0, 0])
-            count[0] += choice != e
+            count[0] += routed
             count[1] += 1
             GAME_STATS["encheres"] += 1
-            GAME_STATS["routees"] += choice != e
+            GAME_STATS["routees"] += routed
             if not expert_bot.apply_choice(bidding, seat, choice):
                 raise AssertionError("enchere illegale %r siege %d" % (choice, seat))
         else:

@@ -260,7 +260,7 @@ def run_bot_bidding(hands, dealer, match=None):
             if not ok:
                 raise AssertionError("enchere illegale %r siege %d" % (choice, seat))
             continue
-        expert_bot.apply_bid(bidding, seat, hands[seat])
+        expert_bot.apply_bid(bidding, seat, hands[seat], parole=False)  # non mesure avec les jokers
     return bidding
 
 

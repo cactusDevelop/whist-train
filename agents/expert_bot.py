@@ -20,6 +20,9 @@ ENCHERE -- trois contrats de predilection : proposition, emballage, solo.
     fois, et peut monter d'AUTANT de plis qu'il veut (regle confirmee par
     l'utilisateur le 27/09, whist-4-it 9c0dfb3, engine raise_contract_to) :
     le bot saute directement au niveau que l'equipe porte.
+    Depuis le 29/12 (PAROLE_OPEN, parole_rule) : il passe la parole au lieu de se coucher
+    des qu'un emballage peut encore passer devant ; le proposeur compte ses plis + ceux
+    montres (niveau - 5) et n'annonce que le plus petit niveau qui passe devant.
   - Solo si >= 6 plis seul, en seconde priorite apres proposition/emballage.
   - Abondance (solo 9+) d'entree si >= 9 plis surs (ajout valide
     par l'utilisateur le 27/09).
@@ -150,6 +153,7 @@ RAISE_ON_TOP = True  # relance / misere rejointe : toujours au-dessus du contrat
 # Reponse au passe parole elargi (scripts/parole_ab.py, docs/mesures/passe-parole-20261229.md) : neutre par defaut, mesure seule.
 PAROLE_ASSUMED = None  # plis que le proposeur suppose alors chez l'emballeur (None = deduits du niveau a depasser)
 PAROLE_CAP = None  # niveau maximal du proposeur a qui on passe la parole (None = RAISE_CAP)
+PAROLE_OPEN = True  # parole_rule (docs/mesures/minimum-passe-parole-20261229.md) ; False = regle d avant le 29/12
 RAISE_MARGIN_AT = {}  # {("emballage", 9): 1, ("solo", 7): 1, ...} : relance vers ce niveau
 SOLO_MARGIN_AT = {}  # {8: 1} : solo d'entree a ce niveau
 # 12/11 (14e conseil) : regle STRUCTURELLE de releve. A la relance, les plis de cote estimes dans une couleur
@@ -283,7 +287,7 @@ BID_PARAMS = ("SOLO_MARGIN", "RAISE_MARGIN", "RAISE_CAP", "PLAYER_PROPOSAL_MIN",
               "RAISE_MARGIN_AT", "SOLO_MARGIN_AT", "OPP_SUIT_CAP", "DRAW_MIN_TRUMPS", "DRAW_MIN_MASTER_OK",
               "DEF0_CASH_MARGIN", "DEF0_PARTNER_LOW", "DEF0_LONG_LOW", "DEF0_RENOM",
               "PARTNER_SAFE_LAX", "UNBLOCK_2ND_LOOSE", "DISCARD_RUFFED_SHORT", "COVER_WEAK_PARTNER", "DECL_OVERTAKE_HIGH",
-              "DEF_TROU_TRUMP_LEAD", "DEF_DUCK_RUFF2", "DEF_FOLLOW2", "DECL_DISCARD4", "DECL_DISCARD_MATE", "RAISE_ON_TOP")
+              "DEF_TROU_TRUMP_LEAD", "DEF_DUCK_RUFF2", "DEF_FOLLOW2", "DECL_DISCARD4", "DECL_DISCARD_MATE", "RAISE_ON_TOP", "PAROLE_OPEN")
 
 # Profils CONCURRENTS de l'ExpertBot (utilisateur 2026-10-27 : « mets les regles que je viens
 # de te donner en concurrent a l'ExpertBot, pas en remplacement, idem pour toutes les autres
@@ -299,7 +303,7 @@ PROFILES = {
     # regles du 27/09 (valeurs d'avant le tune 40411623914)
     "joueur_0927": {"PROPOSE_MIN": 5, "EMBALLER_MIN": 3, "EMBALLER_LONG_TRUMPS": 0, "EMBALLER_SHORT_TRUMPS": 0,
                     "WAIT_BALANCED": False, "ABONDANCE_MIN": 9, "PROPOSER_ASSUMED": 5,
-                    "EMBALLER_ASSUMED": 3, "SOLO_MIN_TOP_HONOURS": 2, "RAISE_CAP": 11},
+                    "EMBALLER_ASSUMED": 3, "SOLO_MIN_TOP_HONOURS": 2, "RAISE_CAP": 11, "PAROLE_OPEN": False},
     # 27/10 : proposer 6 plis (plancher 5) avec plusieurs grosses figures d'atout comptees en plis
     # reels (R-D-V = 2 : l'As en prend un) ; emballer 4 (plancher 3) avec 5-6 atouts ou 4 dont
     # une figure ; « etre large » (solo au plus bas niveau, deja le cas) ; jamais de bluff ;
@@ -307,11 +311,11 @@ PROFILES = {
     "joueur_1027": {"PROPOSE_MIN": 6, "PROPOSE_TRUMP_HONOUR_TRICKS": 2, "EMBALLER_MIN": 4,
                     "EMBALLER_LONG_TRUMPS": 5, "EMBALLER_SHORT_TRUMPS": 4, "WAIT_BALANCED": True,
                     "ABONDANCE_MIN": 9, "PROPOSER_ASSUMED": 5, "EMBALLER_ASSUMED": 3,
-                    "SOLO_MIN_TOP_HONOURS": 2, "RAISE_CAP": 11},
+                    "SOLO_MIN_TOP_HONOURS": 2, "RAISE_CAP": 11, "PAROLE_OPEN": False},
     # 12/11 (12e conseil) : champ NON ExpertBot -- humains bruites et adversaires de l Acte I (mesure seule)
     "bruite10": {"BID_SLIP": 0.10, "PLAY_SLIP": 0.05},
     "bruite25": {"BID_SLIP": 0.25, "PLAY_SLIP": 0.15},
-    "acte1": {"SOLO_MARGIN": 1, "RAISE_MARGIN": 1, "RAISE_CAP": 8, "EMBALLER_MIN": 5, "SOLO_MIN": 7},
+    "acte1": {"SOLO_MARGIN": 1, "RAISE_MARGIN": 1, "RAISE_CAP": 8, "EMBALLER_MIN": 5, "SOLO_MIN": 7, "PAROLE_OPEN": False},
     # ExpertBot du 30/10 avant la regle du renom d'atout
     "expert_emb1027": {"KEEP_TRUMPS_VS_VOID": False},
     # ExpertBot jusqu au 09/11 : defausse dans la couleur la plus courte (se mettre en renom)
@@ -330,7 +334,8 @@ PROFILES = {
 }
 # Adversaires de l'Acte I du roguelike (demande du 30/10) : difficulte, pas un concurrent de la ligue.
 # scripts/act1_bid_audit.py, run 41132837609 : joueur simule +0.892 contre -0.062 face a l'ExpertBot.
-ACT1_BID_PARAMS = {"SOLO_MARGIN": 1, "RAISE_MARGIN": 1, "RAISE_CAP": 8, "EMBALLER_MIN": 5, "SOLO_MIN": 7}
+ACT1_BID_PARAMS = {"SOLO_MARGIN": 1, "RAISE_MARGIN": 1, "RAISE_CAP": 8, "EMBALLER_MIN": 5, "SOLO_MIN": 7,
+                   "PAROLE_OPEN": False}  # passe parole elargi non mesure a l'Acte I
 # Acte I seul, en plus (decision utilisateur 22/11, whist-4-it b663bd2 ACT1_PARTNER_PARAMS) : les bots emballent la
 # proposition du JOUEUR (siege 0) au seuil normal, entre eux toujours 5. Runs 45064927446 + 45060631767.
 ACT1_PARTNER_PARAMS = {"PLAYER_PROPOSAL_MIN": 3}
@@ -577,9 +582,31 @@ def apply_choice(bidding, seat, choice):
     return bidding.apply(seat, choice)
 
 
-def apply_bid(bidding, seat, hand):
-    """Decide ET applique ; -> la decision (id d'action, (RAISE_TO, niveau) ou (RAISE_KIND, misere))."""
+def parole_rule(bidding, seat, hand, choice):
+    """Passe parole de l'ExpertBot, a appliquer a la decision FINALE (apres bid_route.route) ; `choice` sinon.
+    Emballeur : passer la parole au lieu de se coucher. Proposeur a qui on la passe : plus petit niveau devant, si
+    ses plis + ceux montres par l'emballeur (niveau - 5) le portent, sinon se coucher ; ni RAISE_CAP ni reseau."""
+    ci = bidding.lie_contract_index[seat]
+    if not PAROLE_OPEN or ci == -1:
+        return choice
+    c = bidding.contracts[ci]
+    if c.get("parole_pending") and c["declarer"] == seat:
+        target = _raise_target(bidding, c)
+        if target <= EMBALLAGE_MAX_LEVEL and estimate_tricks(hand, c["suit"]) + c["level"] - 5 >= target:
+            raised = _raise(bidding, seat, c, target)
+            return ACTION_PASS if raised is None else raised
+        return ACTION_PASS
+    if choice == ACTION_PASS and bidding.can_pass_parole(seat) and _raise_target(bidding, c) <= EMBALLAGE_MAX_LEVEL:
+        return ACTION_PASS_PAROLE
+    return choice
+
+
+def apply_bid(bidding, seat, hand, parole=True):
+    """Decide ET applique ; -> la decision (id d'action, (RAISE_TO, niveau) ou (RAISE_KIND, misere)).
+    `parole` False : sans parole_rule (jokers et fixtures d'avant le 29/12)."""
     choice = choose_bid(bidding, seat, hand)
+    if parole:
+        choice = parole_rule(bidding, seat, hand, choice)
     ok = apply_choice(bidding, seat, choice)
     if not ok:
         raise AssertionError("ExpertBot : enchere illegale %r siege %d" % (choice, seat))

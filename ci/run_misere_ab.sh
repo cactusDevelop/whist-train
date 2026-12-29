@@ -87,6 +87,16 @@ if [[ "${AB_PART:-}" == tableparole_* || "${AB_PART:-}" == reponsede_* ]]; then
   gh release upload checkpoint-latest "$AB_PART.json.gz" --clobber
   exit 0
 fi
+# part=version_<profil>_<n> : prochaine version du jeu contre l'actuelle (scripts/next_version.py). Mesure seule ; FREE_MINUTES = duree.
+if [[ "${AB_PART:-}" == version_* ]]; then
+  IFS=_ read -r _ PROFIL PSEED <<< "$AB_PART"
+  case "$PROFIL" in 1027) POFF=100; PROFIL=joueur_1027 ;; 0927) POFF=200; PROFIL=joueur_0927 ;; bruite25) POFF=300 ;; bruite10) POFF=400 ;; *) POFF=500 ;; esac
+  python -u scripts/test_parole_rule.py
+  python -u scripts/test_next_version.py
+  python -u scripts/next_version.py --minutes "${FREE_MINUTES:-25}" --seed "$((POFF + PSEED))" --human "$PROFIL" --workers 4 --weights godot_weights_ingame --raw "$AB_PART.json.gz"
+  gh release upload checkpoint-latest "$AB_PART.json.gz" --clobber
+  exit 0
+fi
 # part=reponse_<n> : reponse d'un proposeur a qui on passe la parole (scripts/parole_answer.py). Mesure seule ; FREE_MINUTES = duree.
 if [[ "${AB_PART:-}" == reponse_* ]]; then
   python -u scripts/test_parole_answer.py
