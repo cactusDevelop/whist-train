@@ -76,8 +76,8 @@ def shape_ratio(count):
 
 def bid(b, seat, hand, net):
     """-> (choix a appliquer, id, probabilites ou None pour un bot)"""
-    if net is None:
-        return bot_bid(b, seat, hand), None, None
+    if net is None or hasattr(net, "choose"):  # bot du jeu, ou joueur a regles (scripts/habit_ceiling.py)
+        return bot_bid(b, seat, hand) if net is None else net.choose(b, seat, hand), None, None
     mask = legal_mask(b, seat, hand)
     logits = net(torch.tensor(full_observation(b, seat, hand), dtype=torch.float32).unsqueeze(0))[0].squeeze(0).masked_fill(~mask, -1e9)
     dist = torch.distributions.Categorical(logits=logits)
@@ -113,6 +113,9 @@ def likelihoods(seat, hands, log, nets):
     """Poids de chaque main possible de ce siege : forme de main du jeu x chance d'avoir annonce ce qu'on a entendu de lui.
     -> (poids, le bot annonce-t-il partout pareil)"""
     out, exact = [STATE["shapes"][shape(h)] for h in hands], [True] * len(hands)
+    if hasattr(nets.get(seat), "fits"):
+        fits = nets[seat].fits(seat, hands, log)
+        return [x * sum(f) / len(f) for x, f in zip(out, fits)], [max(f) == 1.0 for f in fits]
     for before, who, choice, action, _ in log:
         if who != seat:
             continue
