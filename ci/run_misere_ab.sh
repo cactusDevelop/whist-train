@@ -75,6 +75,13 @@ if [[ "${AB_PART:-}" == partenaire_* || "${AB_PART:-}" == partenairedetail_* || 
   gh release upload checkpoint-latest "$AB_PART.csv.gz" --clobber
   exit 0
 fi
+# part=reponse_<n> : reponse d'un proposeur a qui on passe la parole (scripts/parole_answer.py). Mesure seule ; FREE_MINUTES = duree.
+if [[ "${AB_PART:-}" == reponse_* ]]; then
+  python -u scripts/test_parole_answer.py
+  python -u scripts/parole_answer.py --minutes "${FREE_MINUTES:-25}" --seed "${AB_PART#*_}" --workers 4 --weights godot_weights_ingame --raw "$AB_PART.json.gz"
+  gh release upload checkpoint-latest "$AB_PART.json.gz" --clobber
+  exit 0
+fi
 # part=parole_<n> : passer la parole au proposeur au lieu de se coucher (scripts/parole_ab.py). Mesure seule ; FREE_MINUTES = duree.
 if [[ "${AB_PART:-}" == parole_* ]]; then
   python -u scripts/test_parole_ab.py
