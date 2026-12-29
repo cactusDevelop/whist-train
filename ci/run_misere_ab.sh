@@ -75,6 +75,16 @@ if [[ "${AB_PART:-}" == partenaire_* || "${AB_PART:-}" == partenairedetail_* || 
   gh release upload checkpoint-latest "$AB_PART.csv.gz" --clobber
   exit 0
 fi
+# part=duelcoriaces_<n> : tour 3 contre la graine 1 en place dans « Coriaces » (scripts/duel_free.py). Mesure seule ; FREE_MINUTES = donnes.
+if [[ "${AB_PART:-}" == duelcoriaces_* ]]; then
+  fetch_state chaude_aveugle_0.01_0_1 ancienne.pt
+  fetch_state tour_3 nouvelle.pt
+  python -u scripts/test_duel_free.py
+  python -u scripts/duel_free.py --old ancienne.pt --new nouvelle.pt --deals "${FREE_MINUTES:-25000}" --part "${AB_PART#*_}" --workers 4 \
+    --weights godot_weights_ingame --raw "$AB_PART.json.gz"
+  gh release upload checkpoint-latest "$AB_PART.json.gz" --clobber
+  exit 0
+fi
 # part=notes_<tour>_<bots|IA>_<graine> : notes simulees des decisions du reseau de depart de ce tour. FREE_MINUTES = duree.
 if [[ "${AB_PART:-}" == notes_* ]]; then
   IFS=_ read -r _ TOUR TTABLE TSEED <<< "$AB_PART"
