@@ -62,6 +62,16 @@ if [[ "${AB_PART:-}" == humainpilote_* ]]; then
   gh release upload checkpoint-latest "table_$AB_PART.csv.gz" --clobber
   exit 0
 fi
+# part=partenaire_<graine> : pourquoi l'IA du tour 3 rate ses emballages avec l'humain simule (scripts/human_partner.py). Mesure seule ;
+# FREE_MINUTES = donnes.
+if [[ "${AB_PART:-}" == partenaire_* ]]; then
+  fetch_state tour_3 free_bid.pt
+  python -u scripts/test_human_partner.py
+  python -u scripts/human_partner.py --state free_bid.pt --deals "${FREE_MINUTES:-50000}" --workers 4 --weights godot_weights_ingame \
+    --seed "${AB_PART#partenaire_}" --raw "$AB_PART.csv.gz"
+  gh release upload checkpoint-latest "$AB_PART.csv.gz" --clobber
+  exit 0
+fi
 # part=notes_<tour>_<bots|IA>_<graine> : notes simulees des decisions du reseau de depart de ce tour. FREE_MINUTES = duree.
 if [[ "${AB_PART:-}" == notes_* ]]; then
   IFS=_ read -r _ TOUR TTABLE TSEED <<< "$AB_PART"
