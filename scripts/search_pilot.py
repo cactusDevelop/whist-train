@@ -10,6 +10,7 @@ docs/conseils/council-methode-enchere-libre-20261228.md. Criteres ecrits avant l
 
 --tour N : iterations suivantes (la copie devient le reseau de depart, notee par une nouvelle simulation) : « notes » seulement, plus fort
 et plus long, donnes neuves propres a chaque tour. Affiche VERDICT : REUSSI / NON TRANCHE / ECHOUE.
+--versus RESEAU : la copie apprise est jugee contre ce reseau, et non contre celui dont elle part (docs/conseils/council-apres-tour-4-20261230.md).
 
 Usage : python -u scripts/search_pilot.py --state free_bid.pt --raw marge_bots_1.jsonl.gz ... --out pilote.pt
 """
@@ -42,7 +43,7 @@ from scripts.train_free_bid import LR, MINIBATCH, auction, deals, full_observati
 C = 1.5  # seuil retenu par la mesure 3
 EPOCHS = (2, 5, 10)
 SETTINGS = [("nettes", x) for x in (0.3, 1.0, 3.0)] + [("notes", x) for x in (3.0, 10.0, 30.0)]  # poids des corrections ; points par unite de KL
-NEXT_EPOCHS, NEXT_SETTINGS = (5, 10, 20), [("notes", x) for x in (0.5, 1.0, 2.0, 3.0)]  # tours suivants : au-dela du bord choisi par le pilote
+NEXT_EPOCHS, NEXT_SETTINGS = (20, 40, 80), [("notes", x) for x in (0.1, 0.25, 0.5)]  # au-dela du bord choisi aux tours 2 a 4 (0.5, 20)
 FOLDS = 5
 GOAL = 0.05
 FRESH_SEED = 1_990_000_000
@@ -209,6 +210,8 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--minutes", type=float, default=50, help="plus aucune donne neuve commencee apres")
     p.add_argument("--tour", type=int, default=1)
+    p.add_argument("--versus", help="reseau adverse du match sur donnes neuves (defaut : --state)")
+    p.add_argument("--goal", type=float, default=GOAL, help="gain minimal contre 3 bots")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--weights", default="godot_weights_ingame")
     a = p.parse_args()
@@ -264,10 +267,14 @@ def main():
     new = STATE["new"] = learn(d, torch.arange(len(d["run"])), best[0], best[1], (best[2],), 2)[0][1].requires_grad_(False)
     safe_save({"net": new.state_dict(), "reglage": best}, a.out)
 
+    first = FRESH_SEED + (a.tour - 1) * 1_000_000
+    if a.versus:
+        STATE["net"] = load(torch.load(a.versus, map_location="cpu")["net"])
+        first += 500_000  # donnes jamais jouees par le tour lui-meme
     rows, i = [], 0
     with ctx.Pool(a.workers) as pool:
         while not rows or time.time() - start < 60 * a.minutes:
-            for part in pool.imap(fresh_block, [FRESH_SEED + (a.tour - 1) * 1_000_000 + j for j in range(i, i + 4 * a.workers)]):
+            for part in pool.imap(fresh_block, [first + j for j in range(i, i + 4 * a.workers)]):
                 rows += part
             i += 4 * a.workers
     print("=== PILOTE : copie contre original, donnes neuves, %.0f s ===" % (time.time() - start))
@@ -280,8 +287,8 @@ def main():
         n, mean, se = clustered([(None, b, v) for t, b, v, _ in rows if t == table])
         z[table] = mean, se
     (gain, se), (ia, ia_se) = z["bots"], z["IA"]
-    print("VERDICT : " + ("ECHOUE" if gain + 1.645 * se < GOAL or ia < -2 * ia_se else
-                          "REUSSI" if gain >= GOAL and gain > 2 * se else "NON TRANCHE"))
+    print("VERDICT : " + ("ECHOUE" if gain + 1.645 * se < a.goal or ia < -2 * ia_se else
+                          "REUSSI" if gain >= a.goal and gain > 2 * se else "NON TRANCHE"))
     print("SEARCH_PILOT_DONE")
 
 

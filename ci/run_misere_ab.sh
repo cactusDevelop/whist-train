@@ -44,8 +44,8 @@ if [[ "${AB_PART:-}" == table_* ]]; then
   if [ "$TMODE" = humain ]; then gh release upload checkpoint-latest "table_humain_$TSEED.csv.gz" --clobber; fi
   exit 0
 fi
-# Reseau de depart d'un tour : 0 (essai de la chaine) et 1 = IA de 11 h ; 2 = copie du pilote ; ensuite = copie du tour precedent.
-tour_base() { case "$1" in 0|1) echo chaude_aveugle_0.01_0_1 ;; 2) echo pilote_1 ;; *) echo "tour_$(($1 - 1))" ;; esac; }
+# Reseau de depart d'un tour : 0 (essai de la chaine) et 1 = IA de 11 h ; 2 = copie du pilote ; 5 = gagnante de tour4b ; ensuite = copie du tour precedent.
+tour_base() { case "$1" in 0|1) echo chaude_aveugle_0.01_0_1 ;; 2) echo pilote_1 ;; 5) echo depart_5 ;; *) echo "tour_$(($1 - 1))" ;; esac; }
 fetch_state() {
   gh release download checkpoint-latest -p "free_bid-$1.pt.enc" -D . --clobber
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in "free_bid-$1.pt.enc" -out "$2"
@@ -160,15 +160,47 @@ if [[ "${AB_PART:-}" == notes_* ]]; then
   gh release upload checkpoint-latest "$RAW" --clobber
   exit 0
 fi
+# Un tour = 18 runs de notes (10 contre les bots, 8 contre les IA) + tour_<n>.
+names() { for g in $(seq 1 10); do echo "marge_bots_$(($1 * 10 - 10 + g)).jsonl.gz"; done; for g in $(seq 1 8); do echo "marge_IA_$(($1 * 10 - 10 + g)).jsonl.gz"; done; }
+start_tour() {
+  # reste apres les notes : mise en place 10, apprentissage et match 190, humain simule 45, marge 15
+  left=$(( ( $(date -u -d "$(cat ci/tours_stop_at)" +%s) - $(date -u +%s) ) / 60 - 260 ))
+  if [ "$left" -lt 40 ]; then echo "pas de tour suivant (reste $left min)"; return 0; fi
+  [ "$left" -gt 240 ] && left=240
+  for f in $(names "$1"); do
+    IFS=_ read -r _ t g <<< "${f%.jsonl.gz}"
+    gh workflow run train.yml -f mode=misere_ab -f part="notes_${1}_${t}_$g" -f minutes="$left"
+  done
+  gh workflow run train.yml -f mode=misere_ab -f part="tour_$1" -f minutes="$left"
+}
+# part=tour4b : les notes du tour 4 reapprises avec des reglages plus pousses, jugees contre la copie du tour 4. La gagnante lance le tour 5.
+if [[ "${AB_PART:-}" == tour4b ]]; then
+  fetch_state tour_3 free_bid.pt
+  fetch_state tour_4 tour_4.pt
+  python -u scripts/test_search_pilot.py
+  mkdir -p notes
+  for g in 31 32 33 34 35 36 37 38; do gh release download checkpoint-latest -p "marge_bots_$g.jsonl.gz" -D notes; done
+  for g in 31 32 33 34 35 36; do gh release download checkpoint-latest -p "marge_IA_$g.jsonl.gz" -D notes; done
+  python -u scripts/search_pilot.py --tour 4 --state free_bid.pt --versus tour_4.pt --goal 0.02 --raw notes/*.jsonl.gz --out copie.pt \
+    --minutes "${FREE_MINUTES:-180}" --workers 4 --weights godot_weights_ingame | tee verdict.txt
+  grep -q "^SEARCH_PILOT_DONE" verdict.txt
+  openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:STATE_KEY -in copie.pt -out free_bid-tour_4b.pt.enc
+  if grep -q "^VERDICT : REUSSI" verdict.txt; then BEST=tour_4b; else BEST=tour_4; fi
+  echo "DEPART DU TOUR 5 : $BEST"
+  cp "free_bid-$BEST.pt.enc" free_bid-depart_5.pt.enc
+  gh release upload checkpoint-latest free_bid-tour_4b.pt.enc free_bid-depart_5.pt.enc --clobber
+  start_tour 5
+  exit 0
+fi
 # part=tour_<n> : attend les notes du tour (FREE_MINUTES = leur duree), apprend, juge sur donnes neuves (scripts/search_pilot.py --tour).
 # Reussi : table avec l'humain simule, et tour suivant si ci/tours_stop_at (UTC) laisse le temps. tour_0 : essai de la chaine, sans suite.
 if [[ "${AB_PART:-}" == tour_* ]]; then
   TOUR="${AB_PART#tour_}"
-  names() { for g in $(seq 1 8); do echo "marge_bots_$(($1 * 10 - 10 + g)).jsonl.gz"; done; for g in $(seq 1 6); do echo "marge_IA_$(($1 * 10 - 10 + g)).jsonl.gz"; done; }
-  if [ "$TOUR" = 0 ]; then WANT=$'marge_bots_1.jsonl.gz\nmarge_IA_1.jsonl.gz'; MIN=2; BUDGET=9; else WANT=$(names "$TOUR"); MIN=8; BUDGET=55; fi
+  if [ "$TOUR" = 0 ]; then WANT=$'marge_bots_1.jsonl.gz\nmarge_IA_1.jsonl.gz'; MIN=2; BUDGET=9; else WANT=$(names "$TOUR"); MIN=10; BUDGET=190; fi
   fetch_state "$(tour_base "$TOUR")" free_bid.pt
   python -u scripts/test_search_pilot.py
-  END=$(( $(date +%s) + 60 * (FREE_MINUTES + 35) ))
+  BEGIN=$(date +%s)
+  END=$(( BEGIN + 60 * (FREE_MINUTES + 35) ))
   while :; do
     ASSETS=$(gh release view checkpoint-latest --json assets -q '.assets[]|select(.state=="uploaded")|.name' || true)
     HAVE=$(grep -xF "$WANT" <<< "$ASSETS" || true)
@@ -177,26 +209,23 @@ if [[ "${AB_PART:-}" == tour_* ]]; then
     sleep 60
   done
   echo "notes presentes : $N"
+  # une attente longue ne laisse plus assez des 355 min du run : il se relance, les notes sont pretes
+  if [ "$N" -ge "$MIN" ] && [ "$(( ($(date +%s) - BEGIN) / 60 ))" -gt 60 ]; then
+    gh workflow run train.yml -f mode=misere_ab -f part="$AB_PART" -f minutes=0
+    echo "notes pretes, suite dans un nouveau run"
+    exit 0
+  fi
   if [ "$N" -lt "$MIN" ]; then echo "ARRET : pas assez de notes"; exit 1; fi
   mkdir -p notes
   for f in $HAVE; do gh release download checkpoint-latest -p "$f" -D notes; done
-  python -u scripts/search_pilot.py --tour "$((TOUR == 0 ? 2 : TOUR))" --state free_bid.pt --raw notes/*.jsonl.gz --out copie.pt --minutes "$BUDGET" --workers 4 \
+  python -u scripts/search_pilot.py --tour "$((TOUR == 0 ? 2 : TOUR))" --state free_bid.pt --raw notes/*.jsonl.gz --out copie.pt --minutes "$BUDGET" --goal 0.03 --workers 4 \
     --weights godot_weights_ingame | tee verdict.txt
   [ "$TOUR" = 0 ] && exit 0
   openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:STATE_KEY -in copie.pt -out "free_bid-tour_$TOUR.pt.enc"
   gh release upload checkpoint-latest "free_bid-tour_$TOUR.pt.enc" --clobber
   grep -q "^VERDICT : REUSSI" verdict.txt || { echo "pas de suite"; exit 0; }
   for g in 1 2; do gh workflow run train.yml -f mode=misere_ab -f part="humainpilote_${g}_tour_$TOUR" -f minutes=100000; done
-  # reste apres les notes : tests et mise en place 10, apprentissage 55, humain simule 45, marge 10
-  left=$(( ( $(date -u -d "$(cat ci/tours_stop_at)" +%s) - $(date -u +%s) ) / 60 - 120 ))
-  if [ "$left" -lt 40 ]; then echo "pas de tour suivant (reste $left min)"; exit 0; fi
-  [ "$left" -gt 150 ] && left=150
-  NEXT=$((TOUR + 1))
-  for f in $(names "$NEXT"); do
-    IFS=_ read -r _ t g <<< "${f%.jsonl.gz}"
-    gh workflow run train.yml -f mode=misere_ab -f part="notes_${NEXT}_${t}_$g" -f minutes="$left"
-  done
-  gh workflow run train.yml -f mode=misere_ab -f part="tour_$NEXT" -f minutes="$left"
+  start_tour $((TOUR + 1))
   exit 0
 fi
 # part=marge_<bots|IA>_<graine> : marge restante aux encheres de l'IA libre de 11 h (scripts/bid_margin.py). Mesure seule ;
