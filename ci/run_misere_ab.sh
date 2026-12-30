@@ -44,8 +44,8 @@ if [[ "${AB_PART:-}" == table_* ]]; then
   if [ "$TMODE" = humain ]; then gh release upload checkpoint-latest "table_humain_$TSEED.csv.gz" --clobber; fi
   exit 0
 fi
-# Reseau de depart d'un tour : 0 (essai de la chaine) et 1 = IA de 11 h ; 2 = copie du pilote ; 3 = copie du tour 2.
-tour_base() { case "$1" in 0|1) echo chaude_aveugle_0.01_0_1 ;; 2) echo pilote_1 ;; 3) echo tour_2 ;; *) return 1 ;; esac; }
+# Reseau de depart d'un tour : 0 (essai de la chaine) et 1 = IA de 11 h ; 2 = copie du pilote ; ensuite = copie du tour precedent.
+tour_base() { case "$1" in 0|1) echo chaude_aveugle_0.01_0_1 ;; 2) echo pilote_1 ;; *) echo "tour_$(($1 - 1))" ;; esac; }
 fetch_state() {
   gh release download checkpoint-latest -p "free_bid-$1.pt.enc" -D . --clobber
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in "free_bid-$1.pt.enc" -out "$2"
@@ -189,7 +189,7 @@ if [[ "${AB_PART:-}" == tour_* ]]; then
   for g in 1 2; do gh workflow run train.yml -f mode=misere_ab -f part="humainpilote_${g}_tour_$TOUR" -f minutes=100000; done
   # reste apres les notes : tests et mise en place 10, apprentissage 55, humain simule 45, marge 10
   left=$(( ( $(date -u -d "$(cat ci/tours_stop_at)" +%s) - $(date -u +%s) ) / 60 - 120 ))
-  if [ "$TOUR" != 2 ] || [ "$left" -lt 40 ]; then echo "pas de tour suivant (reste $left min)"; exit 0; fi
+  if [ "$left" -lt 40 ]; then echo "pas de tour suivant (reste $left min)"; exit 0; fi
   [ "$left" -gt 150 ] && left=150
   NEXT=$((TOUR + 1))
   for f in $(names "$NEXT"); do
