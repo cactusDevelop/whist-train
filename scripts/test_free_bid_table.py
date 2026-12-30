@@ -48,6 +48,8 @@ for temperature in (0, 0.5, 1.0):
     assert temperature or action == int(net(obs.unsqueeze(0))[0].argmax())
 assert len(set(after)) == 1, after
 
+# Les bots de cette table restent ceux d'avant le 29/12 (bot_bid, sans parole_rule), pour comparer les tours entre eux.
+expert_bot.PAROLE_OPEN = expert_bot._BID_DEFAULTS["PAROLE_OPEN"] = False
 # Bras "bots" : meme table que le champ jeu_<profil> deja valide (expert_bid_ab.play_deal), points a somme nulle.
 rng, n = random.Random(5), 0
 source = f.deals(rng)
