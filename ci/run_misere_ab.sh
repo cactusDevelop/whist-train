@@ -149,10 +149,10 @@ if [[ "${AB_PART:-}" == duelcoriaces_* ]]; then
   gh release upload checkpoint-latest "$AB_PART.json.gz" --clobber
   exit 0
 fi
-# part=dueltour6_<n> : tour 6 contre le tour 3 en place dans « Coriaces », bots actuels du jeu (scripts/duel_free.py). Mesure seule.
-if [[ "${AB_PART:-}" == dueltour6_* ]]; then
+# part=dueltour<6|8>_<n> : ce tour contre le tour 3 en place dans « Coriaces », bots actuels du jeu (scripts/duel_free.py). Mesure seule.
+if [[ "${AB_PART:-}" == dueltour[68]_* ]]; then
   fetch_state tour_3 ancienne.pt
-  fetch_state tour_6 nouvelle.pt
+  DUEL="${AB_PART%%_*}"; fetch_state "tour_${DUEL#dueltour}" nouvelle.pt
   python -u scripts/test_duel_free.py
   python -u scripts/duel_free.py --old ancienne.pt --new nouvelle.pt --deals "${FREE_MINUTES:-25000}" --part "${AB_PART#*_}" --workers 4 \
     --weights godot_weights_ingame --current-bots --raw "$AB_PART.json.gz"
