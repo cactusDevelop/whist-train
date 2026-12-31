@@ -153,7 +153,9 @@ fi
 if [[ "${AB_PART:-}" == fautes_* ]]; then
   fetch_state tour_3 tour_3.pt
   python -u scripts/test_card_blunders.py
-  python -u scripts/card_blunders.py --state tour_3.pt --minutes "${FREE_MINUTES:-300}" --part "${AB_PART#*_}" --workers 4 --raw "$AB_PART.jsonl.gz"
+  # parties 1 a 10 : miseres ; 11 et plus : emballage et solo
+  if [ "${AB_PART#*_}" -le 10 ]; then ONLY=(--only misere_ --target 600); else ONLY=(--only emballage,solo --target 1300); fi
+  python -u scripts/card_blunders.py --state tour_3.pt "${ONLY[@]}" --minutes "${FREE_MINUTES:-300}" --part "${AB_PART#*_}" --workers 4 --raw "$AB_PART.jsonl.gz"
   gh release upload checkpoint-latest "$AB_PART.jsonl.gz" --clobber
   exit 0
 fi

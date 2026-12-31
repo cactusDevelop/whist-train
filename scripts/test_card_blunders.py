@@ -47,12 +47,15 @@ assert t.duck(p, 3, OVER) == UNDER
 
 # La faute signalee est vue : 1er pli, declarant, carte fournie. La bonne carte n'est pas accusee.
 contract = {"type": "misere", "kind": "grande", "declarers": [3]}
-t.SCREEN, t.CONFIRM = 20, 40
-found, _ = t.judge(g, 3, contract, {3}, "decl", {"mauvaise": OVER, "bonne": UNDER}, [], {}, random.Random(1))
+t.SCREEN, t.CONFIRM, t.TRIES, t.TRIES_CONFIRM = 20, 40, 80, 160
+found, _, _ = t.judge(g, 3, contract, {3}, "decl", {"mauvaise": OVER, "bonne": UNDER}, [], {}, random.Random(1))
 assert found["mauvaise"] and found["mauvaise"][0] == UNDER and found["bonne"] is None, found
 
+# Un monde repete ne compte pas comme plusieurs.
+assert t.effective([[1], [1], [2], [2]]) == 2 and t.effective([[1]] * 9) == 1
+
 # Un monde garde la main du siege, les cartes jouees et les renonces.
-for hands in t.worlds(g, 3, [], {}, 20, random.Random(2))[0]:
+for hands in t.worlds(g, 3, [], {}, 20, 80, random.Random(2))[0]:
     assert sorted(hands[3]) == sorted(g.hands[3]) and not any(suit_of(c) == 0 for c in hands[2])
     assert sorted([c for h in hands for c in h] + [c for _, c in g.play_log]) == list(range(52))
 
@@ -60,7 +63,7 @@ for hands in t.worlds(g, 3, [], {}, 20, random.Random(2))[0]:
 q = new_misere_deal([list(range(s, 52, 4)) for s in range(4)], [3], "petite", 0)
 for s in range(4):
     q.step(s, q.hands[s][0])
-assert all([len(h) for h in w] == [12] * 4 for w in t.worlds(q, 3, [], {}, 5, random.Random(3))[0])
+assert all([len(h) for h in w] == [12] * 4 for w in t.worlds(q, 3, [], {}, 5, 20, random.Random(3))[0])
 
 # Suite par lots = suite carte par carte.
 one, many = spot("grande"), [spot("grande"), spot("grande")]
