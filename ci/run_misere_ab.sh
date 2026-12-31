@@ -149,6 +149,14 @@ if [[ "${AB_PART:-}" == duelcoriaces_* ]]; then
   gh release upload checkpoint-latest "$AB_PART.json.gz" --clobber
   exit 0
 fi
+# part=fautes_<n> : banc de fautes grossieres du jeu de la carte, encheres du tour 3 en jeu (scripts/card_blunders.py). Mesure seule.
+if [[ "${AB_PART:-}" == fautes_* ]]; then
+  fetch_state tour_3 tour_3.pt
+  python -u scripts/test_card_blunders.py
+  python -u scripts/card_blunders.py --state tour_3.pt --minutes "${FREE_MINUTES:-300}" --part "${AB_PART#*_}" --workers 4 --raw "$AB_PART.jsonl.gz"
+  gh release upload checkpoint-latest "$AB_PART.jsonl.gz" --clobber
+  exit 0
+fi
 # part=dueltour<6|8>_<n> : ce tour contre le tour 3 en place dans « Coriaces », bots actuels du jeu (scripts/duel_free.py). Mesure seule.
 if [[ "${AB_PART:-}" == dueltour[68]_* ]]; then
   fetch_state tour_3 ancienne.pt
