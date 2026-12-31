@@ -11,10 +11,12 @@ import torch
 
 from engine.bidding import Bidding
 from scripts import bid_margin as m
+from scripts import train_free_bid
 from scripts.expert_bid_ab import load_game_ai
 from scripts.train_free_bid import auction, deals, load, next_pack, same_auction, warm_net
 
-load_game_ai(sys.argv[1] if len(sys.argv) > 1 else "godot_weights_ingame")
+load_game_ai(sys.argv[1] if len(sys.argv) > 1 and sys.argv[1][0] != "-" else "godot_weights_ingame")
+train_free_bid.CURRENT_BOTS = "--current-bots" in sys.argv
 torch.set_grad_enabled(False)
 torch.set_num_threads(1)
 assert abs(m.uniform_shape((2, 3, 4, 4)) - 0.2155) < 1e-3 and abs(m.uniform_shape((1, 3, 4, 5)) - 0.1293) < 1e-3

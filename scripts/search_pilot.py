@@ -10,6 +10,8 @@ docs/conseils/council-methode-enchere-libre-20261228.md. Criteres ecrits avant l
 
 --tour N : iterations suivantes (la copie devient le reseau de depart, notee par une nouvelle simulation) : « notes » seulement, plus fort
 et plus long, donnes neuves propres a chaque tour. Affiche VERDICT : REUSSI / NON TRANCHE / ECHOUE.
+--calibrate : essaie aussi « etalon », les notes corrigees vers le gain reel (calibrated), apprises sur les seuls runs d'apprentissage.
+--current-bots : bots actuels du jeu (docs/mesures/tour8-20261231.md).
 --versus RESEAU : la copie apprise est jugee contre ce reseau, et non contre celui dont elle part (docs/conseils/council-apres-tour-4-20261230.md).
 
 Usage : python -u scripts/search_pilot.py --state free_bid.pt --raw marge_bots_1.jsonl.gz ... --out pilote.pt
@@ -35,6 +37,7 @@ import torch
 from agents.checkpoint_io import safe_save
 from engine.bidding import NUM_BID_ACTIONS, Bidding
 from scripts import bid_margin as m
+from scripts import train_free_bid
 from scripts.expert_bid_ab import load_game_ai
 from scripts.free_bid_table import clustered, line
 from scripts.raise_on_top_ab import points
@@ -44,7 +47,10 @@ C = 1.5  # seuil retenu par la mesure 3
 EPOCHS = (2, 5, 10)
 SETTINGS = [("nettes", x) for x in (0.3, 1.0, 3.0)] + [("notes", x) for x in (3.0, 10.0, 30.0)]  # poids des corrections ; points par unite de KL
 NEXT_EPOCHS, NEXT_SETTINGS = (20, 40, 80), [("notes", x) for x in (0.1, 0.25, 0.5)]  # au-dela du bord choisi aux tours 2 a 4 (0.5, 20)
+CAL_EPOCHS, CAL_SETTINGS = (5, 10, 20, 40), [("notes", 0.25)] + [("etalon", x) for x in (0.05, 0.1, 0.25, 0.5)]
 FOLDS = 5
+SE_BINS = (1.0, 2.0, 3.0, 4.0, 6.0)
+RIDGE = (900.0, 2500.0)  # biais, pentes : bruit d'une donne (15 points) au carre / ecart plausible (0.5 point, 0.3) au carre
 GOAL = 0.05
 FRESH_SEED = 1_990_000_000
 FRESH_BLOCK = 200
@@ -90,16 +96,51 @@ def tensors(blocks, net):
     d = {"run": [x[0] for x in flat], "deal": [(x[1], x[2]) for x in flat],
          "obs": torch.from_numpy(np.stack([x[3] for x in flat])), "mask": torch.from_numpy(np.stack([x[4] for x in flat])),
          "action": torch.tensor([x[5]["tiree"] for x in flat]), "target": torch.full((n,), -1)}
-    d["note"], d["real"], d["noted"] = torch.zeros(n, NUM_BID_ACTIONS), torch.zeros(n, NUM_BID_ACTIONS), torch.zeros(n, NUM_BID_ACTIONS, dtype=torch.bool)
+    d["note"], d["se"], d["real"] = (torch.zeros(n, NUM_BID_ACTIONS) for _ in range(3))
+    d["noted"] = torch.zeros(n, NUM_BID_ACTIONS, dtype=torch.bool)
     pick = m.search_rule(C)
     for i, x in enumerate(flat):
-        for a, _, note, _, real in x[5]["notees"]:
-            d["note"][i, a], d["real"][i, a], d["noted"][i, a] = note, real, True
+        for a, _, note, se, real in x[5]["notees"]:
+            d["note"][i, a], d["se"][i, a], d["real"][i, a], d["noted"][i, a] = note, se, real, True
         best = pick(x[5])
         if best is not None:
             d["target"][i] = best[0]
     d["logp"] = log_policy(net, d["obs"], d["mask"])
     return d
+
+
+def calibrated(table, action, note, se, real, fit):
+    """Gain reel attendu de chaque note, selon l'annonce et l'erreur type de la note. Une ligne par note ; appris sur les lignes `fit` seulement,
+    table par table : gain ~ biais de l'annonce + pente x note (pente de la table + ecart de l'annonce + ecart de la tranche d'erreur type)."""
+    out, n = torch.zeros(len(note), dtype=torch.float64), NUM_BID_ACTIONS
+    note, real, bins = note.double(), real.double(), torch.bucketize(se, torch.tensor(SE_BINS))
+    size = 2 * n + len(SE_BINS) + 1
+    for t in table.unique().tolist():
+        mine = (table == t) & (se > 0)
+        use = mine & fit
+        slope = (note[use] * real[use]).sum() / (note[use] ** 2).sum().clamp(min=1e-9)
+        cols = torch.stack([action, n + action, 2 * n + bins], 1)
+        vals = torch.stack([torch.ones_like(note), note, note], 1)
+        xx, xy = torch.zeros(size * size, dtype=torch.float64), torch.zeros(size, dtype=torch.float64)
+        for i in range(3):
+            xy.index_add_(0, cols[use, i], vals[use, i] * (real[use] - slope * note[use]))
+            for j in range(3):
+                xx.index_add_(0, cols[use, i] * size + cols[use, j], vals[use, i] * vals[use, j])
+        ridge = torch.full((size,), RIDGE[1], dtype=torch.float64)
+        ridge[:n] = RIDGE[0]
+        w = torch.linalg.solve(xx.view(size, size) + torch.diag(ridge), xy)
+        out[mine] = slope * note[mine] + (w[cols[mine]] * vals[mine]).sum(1)
+    return out.float()
+
+
+def corrected(d, rows):
+    """d["note"] corrigee, apprise sur ces lignes seulement."""
+    i, a = d["noted"].nonzero(as_tuple=True)
+    table, fit = torch.tensor([r[0] == "bots" for r in d["run"]]).long(), torch.zeros(len(d["run"]), dtype=torch.bool)
+    fit[rows] = True
+    note = d["note"].clone()
+    note[i, a] = calibrated(table[i], a, d["note"][i, a], d["se"][i, a], d["real"][i, a], fit[i])
+    return note
 
 
 def log_policy(net, obs, mask):
@@ -109,7 +150,7 @@ def log_policy(net, obs, mask):
 def loss_of(net, d, idx, mode, strength):
     logp, old = log_policy(net, d["obs"][idx], d["mask"][idx]), d["logp"][idx]
     kl = (old.exp() * (old - logp)).sum(1)
-    if mode == "notes":
+    if mode != "nettes":
         return (strength * kl - (logp.exp() * d["note"][idx]).sum(1)).mean() / strength
     target = d["target"][idx]
     fix = target >= 0
@@ -120,6 +161,8 @@ def loss_of(net, d, idx, mode, strength):
 def learn(d, rows, mode, strength, epochs, seed):
     """Copie du reseau d'origine -> [(nombre de passages, reseau)]."""
     torch.manual_seed(seed)
+    if mode == "etalon":
+        d = {**d, "note": corrected(d, rows)}
     out = []
     with torch.enable_grad():
         net = copy.deepcopy(STATE["net"]).train().requires_grad_(True)
@@ -212,15 +255,20 @@ def main():
     p.add_argument("--tour", type=int, default=1)
     p.add_argument("--versus", help="reseau adverse du match sur donnes neuves (defaut : --state)")
     p.add_argument("--goal", type=float, default=GOAL, help="gain minimal contre 3 bots")
+    p.add_argument("--calibrate", action="store_true")
+    p.add_argument("--current-bots", action="store_true")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--weights", default="godot_weights_ingame")
     a = p.parse_args()
     start = time.time()
     load_game_ai(a.weights)
+    train_free_bid.CURRENT_BOTS = a.current_bots  # avant le fork
     torch.set_grad_enabled(False)
     torch.set_num_threads(1)
     STATE["net"] = load(torch.load(a.state, map_location="cpu")["net"])
     STATE["epochs"], settings = (EPOCHS, SETTINGS) if a.tour == 1 else (NEXT_EPOCHS, NEXT_SETTINGS)
+    if a.calibrate:
+        STATE["epochs"], settings = CAL_EPOCHS, CAL_SETTINGS
     ctx = mp.get_context("fork")
 
     blocks, bad, total, lengths = [], 0, 0, {}

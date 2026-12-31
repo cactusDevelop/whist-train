@@ -29,6 +29,7 @@ from engine.bidding import ACTION_PASS, Bidding
 from engine.cards import NUM_PLAYERS, suit_of
 from engine.trou import detect_trou
 from engine.whisted import is_jeu_blanc
+from scripts import train_free_bid
 from scripts.expert_bid_ab import load_game_ai
 from scripts.free_bid_table import line
 from scripts.raise_on_top_ab import points
@@ -276,10 +277,12 @@ def main():
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--weights", default="godot_weights_ingame")
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--current-bots", action="store_true", help="bots actuels du jeu : passe parole, sans reseau d'annonce")
     p.add_argument("--raw", help="fichier .jsonl.gz, une ligne par donne")
     a = p.parse_args()
     start = time.time()
     load_game_ai(a.weights)
+    train_free_bid.CURRENT_BOTS = a.current_bots  # avant le fork
     torch.set_grad_enabled(False)
     torch.set_num_threads(1)
     state = torch.load(a.state, map_location="cpu")["net"] if a.state else warm_net().state_dict()
