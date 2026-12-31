@@ -25,6 +25,7 @@ from agents import expert_bot
 from engine.cards import NUM_PLAYERS
 from scripts import free_bid_table as f
 from scripts import search_pilot as s
+from scripts import train_free_bid
 from scripts.expert_bid_ab import load_game_ai
 from scripts.free_bid_table import clustered, line
 from scripts.train_free_bid import auction, load, next_pack, same_auction, warm_net
@@ -104,6 +105,7 @@ def main():
     p.add_argument("--weights", default="godot_weights_ingame")
     p.add_argument("--raw")
     p.add_argument("--merge", nargs="+")
+    p.add_argument("--current-bots", action="store_true", help="bots actuels du jeu : passe parole, sans reseau d'annonce")
     a = p.parse_args()
     rows, human = [], []
     if a.merge:
@@ -115,6 +117,7 @@ def main():
         assert len({x[1] for x in rows if x[0] == "IA"}) * s.FRESH_BLOCK == sum(x[0] == "IA" for x in rows), "donnes en double"
         return report(rows, human)
     load_game_ai(a.weights)
+    train_free_bid.CURRENT_BOTS = a.current_bots  # avant le fork
     torch.set_grad_enabled(False)
     torch.set_num_threads(1)
     for key, path in (("net", a.old), ("new", a.new)):

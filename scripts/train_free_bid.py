@@ -169,7 +169,12 @@ def all_hands(hands, seat):
     return x
 
 
+CURRENT_BOTS = False  # True : bots actuels du jeu (passe parole du 29/12, sans reseau d'annonce) ; False = table des tours 1 a 7
+
+
 def bot_bid(b, seat, hand):
+    if CURRENT_BOTS:
+        return expert_bot.parole_rule(b, seat, hand, expert_bot.choose_bid(b, seat, hand))
     return game_ai.bid_route.route(expert_bot.choose_bid(b, seat, hand), game_ai.BIDDER.decide(b, seat, hand), hand, bidding=b)
 
 
