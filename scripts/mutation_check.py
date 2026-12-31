@@ -21,7 +21,7 @@ BUGS = [
      "min(delta, SOLO_CEILING_TRICKS - contract_min)", "delta"),
     ("R2 un Piccolo a 0 pli est compte reussi", "engine/misere.py",
      "won = game.tricks_won[s] == max_tricks", "won = game.tricks_won[s] <= max_tricks"),
-    ("R3 passe parole permis plusieurs fois", "engine/bidding.py", 'seat == c["spokesperson"] and not c["parole_passed"]', 'seat == c["spokesperson"]'),
+    ("R3 le duo peut encore monter apres la reponse au passe parole", "engine/bidding.py", 'c["closed"] = True', 'c["closed"] = False'),
     ("R4 a contrat egal, Pique bat Coeur", "engine/bidding.py", "4 if suit is None else (3 - suit)", "4 if suit is None else suit"),
     ("R5 on peut couper avec la couleur en main", "engine/cards.py",
      "return same_suit if same_suit else list(hand)", "return list(hand)"),
