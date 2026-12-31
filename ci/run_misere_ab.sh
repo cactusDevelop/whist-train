@@ -149,6 +149,11 @@ if [[ "${AB_PART:-}" == duelcoriaces_* ]]; then
   gh release upload checkpoint-latest "$AB_PART.json.gz" --clobber
   exit 0
 fi
+# part=mutations_<k> : un bug volontaire a la fois, quels tests l'attrapent (scripts/mutation_check.py, 5 parts). Mesure seule.
+if [[ "${AB_PART:-}" == mutations_* ]]; then
+  python -u scripts/mutation_check.py --share "${AB_PART#*_}/5"
+  exit 0
+fi
 # part=fautes_<n> : banc de fautes grossieres du jeu de la carte, encheres du tour 3 en jeu (scripts/card_blunders.py). Mesure seule.
 if [[ "${AB_PART:-}" == fautes_* ]]; then
   fetch_state tour_3 tour_3.pt
