@@ -44,8 +44,8 @@ if [[ "${AB_PART:-}" == table_* ]]; then
   if [ "$TMODE" = humain ]; then gh release upload checkpoint-latest "table_humain_$TSEED.csv.gz" --clobber; fi
   exit 0
 fi
-# Reseau de depart d'un tour : 0 (essai de la chaine) et 1 = IA de 11 h ; 2 = copie du pilote ; 5 = gagnante de tour4b ; ensuite = copie du tour precedent.
-tour_base() { case "$1" in 0|1) echo chaude_aveugle_0.01_0_1 ;; 2) echo pilote_1 ;; 5) echo depart_5 ;; 8) echo tour_6 ;; *) echo "tour_$(($1 - 1))" ;; esac; }
+# Reseau de depart d'un tour : 1 = IA de 11 h ; 0 (essai de la chaine, notes du tour 7) = copie du tour 6 ; 2 = copie du pilote ; 5 = gagnante de tour4b ; ensuite = copie du tour precedent.
+tour_base() { case "$1" in 1) echo chaude_aveugle_0.01_0_1 ;; 2) echo pilote_1 ;; 5) echo depart_5 ;; 0|8) echo tour_6 ;; *) echo "tour_$(($1 - 1))" ;; esac; }
 fetch_state() {
   gh release download checkpoint-latest -p "free_bid-$1.pt.enc" -D . --clobber
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in "free_bid-$1.pt.enc" -out "$2"
@@ -207,7 +207,7 @@ fi
 # Reussi : table avec l'humain simule, et tour suivant si ci/tours_stop_at (UTC) laisse le temps. tour_0 : essai de la chaine, sans suite.
 if [[ "${AB_PART:-}" == tour_* ]]; then
   TOUR="${AB_PART#tour_}"
-  if [ "$TOUR" = 0 ]; then WANT=$'marge_bots_1.jsonl.gz\nmarge_IA_1.jsonl.gz'; MIN=2; BUDGET=9; else WANT=$(names "$TOUR"); MIN=10; BUDGET=190; fi
+  if [ "$TOUR" = 0 ]; then WANT=$'marge_bots_61.jsonl.gz\nmarge_IA_61.jsonl.gz'; MIN=2; BUDGET=9; else WANT=$(names "$TOUR"); MIN=10; BUDGET=190; fi
   # tour 8 : bots actuels et notes corrigees (docs/mesures/tour8-20261231.md) ; tour_0 essaie la correction
   BOTS=(); CAL=(); if [ "$TOUR" -ge 8 ]; then BOTS=(--current-bots); BUDGET=200; fi
   if [ "$TOUR" = 0 ] || [ "$TOUR" -ge 8 ]; then CAL=(--calibrate); fi
