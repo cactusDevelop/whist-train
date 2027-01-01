@@ -51,6 +51,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # gh passe par ci/bin/gh : les fichiers de checkpoint-latest (pleine, 1 000) debordent dans une 2e release.
+      - run: echo "$GITHUB_WORKSPACE/ci/bin" >> "$GITHUB_PATH"
+
       # Pause (ci/<mode>_paused) : le run se termine en SUCCES sans rien faire (pas de mail "run failed").
       - id: pause
         name: Pause check

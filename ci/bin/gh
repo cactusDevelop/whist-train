@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Relais devant gh (premier du PATH, voir train.yml) : une release GitHub garde au plus 1 000 fichiers, checkpoint-latest est pleine (2027-01-01).
+# « gh release upload|download|view checkpoint-latest ... » s'etend a STORES : un fichier deja stocke reste ou il est, un nouveau va dans la
+# derniere release, la lecture cherche partout. Derniere pleine : en creer une autre et l'ajouter ici. Toute autre commande passe telle quelle.
+set -uo pipefail
+STORES=(checkpoint-latest resultats-2)
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REAL=$(type -ap gh | while read -r p; do [ "$(cd "$(dirname "$p")" && pwd)" = "$HERE" ] || { echo "$p"; break; }; done)
+[ -n "$REAL" ] || { echo "gh introuvable" >&2; exit 127; }
+[ "${1:-} ${3:-}" = "release checkpoint-latest" ] || exec "$REAL" "$@"
+CMD=$2; shift 3
+ERR=$(mktemp); trap 'rm -f "$ERR"' EXIT
+
+case $CMD in
+  view)
+    for s in "${STORES[@]}"; do "$REAL" release view "$s" "$@" || exit 1; done ;;
+  download)
+    found=0
+    for s in "${STORES[@]}"; do
+      if "$REAL" release download "$s" "$@" 2> "$ERR"; then found=1
+      elif ! grep -q "no assets match" "$ERR"; then cat "$ERR" >&2; exit 1  # vraie panne : jamais un resultat incomplet en silence
+      fi
+    done
+    [ "$found" = 1 ] || { cat "$ERR" >&2; exit 1; } ;;
+  upload)
+    files=(); opts=()
+    while [ $# -gt 0 ]; do
+      case $1 in -R|--repo) opts+=("$1" "$2"); shift ;; -*) opts+=("$1") ;; *) files+=("$1") ;; esac
+      shift
+    done
+    repo=(); for i in "${!opts[@]}"; do case ${opts[$i]} in -R|--repo) repo=("${opts[@]:$i:2}") ;; esac; done
+    last=${STORES[-1]}
+    declare -A group=()
+    for s in "${STORES[@]}"; do
+      names=$("$REAL" release view "$s" "${repo[@]}" --json assets -q '.assets[].name') || exit 1
+      for f in "${files[@]}"; do
+        [ -z "${group[$f]:-}" ] && grep -qxF "$(basename "$f")" <<< "$names" && group[$f]=$s
+      done
+    done
+    for s in "${STORES[@]}"; do
+      mine=(); for f in "${files[@]}"; do [ "${group[$f]:-$last}" = "$s" ] && mine+=("$f"); done
+      [ ${#mine[@]} -eq 0 ] || "$REAL" release upload "$s" "${mine[@]}" "${opts[@]}" || exit 1
+    done ;;
+  *) exec "$REAL" release "$CMD" checkpoint-latest "$@" ;;
+esac
