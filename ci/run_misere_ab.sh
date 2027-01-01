@@ -154,6 +154,23 @@ if [[ "${AB_PART:-}" == mutations_* ]]; then
   python -u scripts/mutation_check.py --share "${AB_PART#*_}/5"
   exit 0
 fi
+# part=cartes_<n> : notes pour le correcteur du jeu de la carte (scripts/train_card.py). 1 a 49 : defense d'etalee ; 50 et plus : solo et
+# emballage, declarants. 900 et plus : essai (901 etalee, 951 solo et emballage), suivi d'un apprentissage et d'un duel de 3 min.
+if [[ "${AB_PART:-}" == cartes_* ]]; then
+  fetch_state tour_8 tour_8.pt
+  python -u scripts/test_train_card.py & t1=$!
+  python -u scripts/test_card_blunders.py & t2=$!
+  wait "$t1"; wait "$t2"
+  N="${AB_PART#*_}"
+  if [ $((N % 100)) -lt 50 ]; then ONLY=misere_etalee:def; else ONLY=solo:decl,emballage:decl; fi
+  python -u scripts/train_card.py --make "$AB_PART.npz" --state tour_8.pt --only "$ONLY" --minutes "${FREE_MINUTES:-300}" --part "$N" --workers 4
+  gh release upload checkpoint-latest "$AB_PART.npz" --clobber
+  if [ "$N" -ge 900 ]; then
+    python -u scripts/train_card.py --fit "$AB_PART.npz" --out essai.pt
+    python -u scripts/train_card.py --duel essai.pt --state tour_8.pt --minutes 3 --part "$N" --workers 4
+  fi
+  exit 0
+fi
 # part=fautes_<n> : banc de fautes grossieres du jeu de la carte, encheres du tour 3 en jeu (scripts/card_blunders.py). Mesure seule.
 if [[ "${AB_PART:-}" == fautes_* ]]; then
   fetch_state tour_3 tour_3.pt
