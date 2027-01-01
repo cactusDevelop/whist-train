@@ -92,6 +92,15 @@ with torch.no_grad():
         camp, _, hands, dealer, b, _, _ = samples[role][0]
         assert t.play(hands, dealer, b, camp, None) == t.play(hands, dealer, b, camp, {"net": net, "seuil": float("inf")})
 
+    # Duel contre un ancien correcteur : ecart nul contre lui-meme, pas contre la carte du jeu.
+    torch.manual_seed(3)
+    parts = {"solo:decl": {"net": cc.new_net().eval(), "seuil": 0.0}}
+    t.STATE.update(correcteur=parts, ancien=parts)
+    itself = [r for s in range(3) for r in t.duel_block(s)]
+    t.STATE["ancien"] = {}
+    alone = [r for s in range(3) for r in t.duel_block(s)]
+    assert itself and len(itself) == len(alone) and not any(r[2] for r in itself) and any(r[2] for r in alone)
+
     # Partenaire au hasard : jamais corrige, et le meme d'un bras a l'autre.
     camp, _, hands, dealer, b, _, _ = samples["emballage:decl"][0]
     c = b.locked_contract

@@ -155,7 +155,9 @@ if [[ "${AB_PART:-}" == mutations_* ]]; then
   exit 0
 fi
 # part=cartes_<n> : notes pour le correcteur du jeu de la carte (scripts/train_card.py). 1 a 49 : defense d'etalee ; 50 et plus : solo et
-# emballage, declarants. 900 et plus : essai (901 etalee, 951 solo et emballage), suivi d'un apprentissage et d'un duel de 3 min.
+# emballage, declarants ; 63 et plus : solo seul. 900 et plus : essai, suivi d'un duel du correcteur v1 contre lui-meme (ecart 0 attendu).
+# Lot v2 = LOT2 ; le dernier run fini lance part=apprend_v2, qui lance le jugement (docs/mesures/entrainement-correcteur-20270101.md, whist-ai).
+LOT2=$(for n in $(seq 7 12) $(seq 63 74); do echo "cartes_$n.npz"; done)
 if [[ "${AB_PART:-}" == cartes_* ]]; then
   fetch_state tour_8 tour_8.pt
   python -u scripts/test_train_card.py & t1=$!
@@ -163,12 +165,18 @@ if [[ "${AB_PART:-}" == cartes_* ]]; then
   python -u scripts/test_card_fit.py & t3=$!
   wait "$t1"; wait "$t2"; wait "$t3"
   N="${AB_PART#*_}"
-  if [ $((N % 100)) -lt 50 ]; then ONLY=misere_etalee:def; else ONLY=solo:decl,emballage:decl; fi
+  if [ $((N % 100)) -lt 50 ]; then ONLY=misere_etalee:def; elif [ $((N % 100)) -lt 63 ]; then ONLY=solo:decl,emballage:decl; else ONLY=solo:decl; fi
   python -u scripts/train_card.py --make "$AB_PART.npz" --state tour_8.pt --only "$ONLY" --minutes "${FREE_MINUTES:-300}" --part "$N" --workers 4
   gh release upload checkpoint-latest "$AB_PART.npz" --clobber
   if [ "$N" -ge 900 ]; then
-    python -u scripts/train_card.py --fit "$AB_PART.npz" --out essai.pt
-    python -u scripts/train_card.py --duel essai.pt --state tour_8.pt --minutes 3 --part "$N" --workers 4
+    python -u scripts/train_card.py --fit "$AB_PART.npz" --only "$ONLY" --out essai.pt
+    gh release download checkpoint-latest -p correcteur_v1.pt -D .
+    python -u scripts/train_card.py --duel correcteur_v1.pt --old correcteur_v1.pt --state tour_8.pt --minutes 3 --part "$N" --workers 4
+  elif grep -qxF "$AB_PART.npz" <<< "$LOT2"; then
+    HAVE=$(gh release view checkpoint-latest --json assets -q '.assets[]|select(.state=="uploaded")|.name')
+    N2=$(grep -cxFf <(echo "$LOT2") <<< "$HAVE" || true)
+    echo "lot v2 : $N2 sur $(wc -l <<< "$LOT2")"
+    if [ "$N2" -eq "$(wc -l <<< "$LOT2")" ]; then gh workflow run train.yml -f mode=misere_ab -f part=apprend_v2; fi
   fi
   exit 0
 fi
@@ -182,10 +190,16 @@ if [[ "${AB_PART:-}" == qualite_* ]]; then
 fi
 # part=apprend_<nom> : apprentissage sur les notes cartes_1 a cartes_99 -> correcteur_<nom>.pt (train_card.py --fit).
 if [[ "${AB_PART:-}" == apprend_* ]]; then
+  NOM="${AB_PART#*_}"
+  ASSETS=$(gh release view checkpoint-latest --json assets -q '.assets[].name')
+  if grep -qxF "correcteur_$NOM.pt" <<< "$ASSETS"; then echo "correcteur_$NOM.pt existe deja"; exit 0; fi  # deux runs de notes finis ensemble
   python -u scripts/test_card_fit.py
   gh release download checkpoint-latest -p 'cartes_?.npz' -p 'cartes_??.npz' -D notes
-  python -u scripts/train_card.py --fit notes/*.npz --out "correcteur_${AB_PART#*_}.pt"
-  gh release upload checkpoint-latest "correcteur_${AB_PART#*_}.pt" --clobber
+  python -u scripts/train_card.py --fit notes/*.npz --only solo:decl,misere_etalee:def --out "correcteur_$NOM.pt"
+  gh release upload checkpoint-latest "correcteur_$NOM.pt" --clobber
+  if [ "$NOM" = v2 ]; then
+    for p in bancfinal_v2_{25..28} bancfinal_v2_{56..61} corrduel_v2_{7..12}; do gh workflow run train.yml -f mode=misere_ab -f part="$p" -f minutes=180; done
+  fi
   exit 0
 fi
 # part=bancfinal_<nom>_<n> (21 a 49 etalee, 50 a 99 solo et emballage) et part=corrduel_<nom>_<n> : ce correcteur est juge. Mesure seule.
@@ -194,11 +208,13 @@ if [[ "${AB_PART:-}" == bancfinal_* || "${AB_PART:-}" == corrduel_* ]]; then
   fetch_state tour_8 tour_8.pt
   gh release download checkpoint-latest -p "correcteur_$NOM.pt" -D .
   if [ "$KIND" = corrduel ]; then
-    python -u scripts/train_card.py --duel "correcteur_$NOM.pt" --state tour_8.pt --minutes "${FREE_MINUTES:-120}" --part "$N" --workers 4
+    # apres v1 (accepte pour la 1.3.17) : duel contre v1
+    OLD=(); if [ "$NOM" != v1 ]; then gh release download checkpoint-latest -p correcteur_v1.pt -D .; OLD=(--old correcteur_v1.pt); fi
+    python -u scripts/train_card.py --duel "correcteur_$NOM.pt" "${OLD[@]}" --state tour_8.pt --minutes "${FREE_MINUTES:-120}" --part "$N" --workers 4
     exit 0
   fi
   [ "$N" -ge 21 ] && [ "$N" -le 99 ]
-  if [ "$N" -lt 50 ]; then ONLY=misere_etalee:def; else ONLY=solo:decl,emballage:decl; fi
+  if [ "$N" -lt 50 ]; then ONLY=misere_etalee:def; elif [ "$NOM" = v1 ]; then ONLY=solo:decl,emballage:decl; else ONLY=solo:decl; fi
   python -u scripts/card_blunders.py --state tour_8.pt --corrector "correcteur_$NOM.pt" --only "$ONLY" --minutes "${FREE_MINUTES:-300}" --part "$N" --workers 4 --raw "$AB_PART.jsonl.gz"
   gh release upload checkpoint-latest "$AB_PART.jsonl.gz" --clobber
   exit 0

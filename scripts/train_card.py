@@ -232,7 +232,7 @@ def fit_role(d, epochs=60, patience=8, seed=1, warm=None, colours=False, share=1
     torch.manual_seed(seed)
     group = np.array([random.Random(int(x)).random() for x in d["donne"]])  # toute une donne dans le meme groupe
     parts = [np.flatnonzero(s) for s in (group < 0.8 * share, (group >= 0.8) & (group < 0.9), group >= 0.9)]
-    x, mask = torch.from_numpy(d["x"].astype(np.float32)), torch.from_numpy(d["mask"])
+    x, mask = torch.from_numpy(d["x"]), torch.from_numpy(d["mask"])
     base, gain = torch.from_numpy(d["base"].astype(np.int64)), torch.from_numpy(d["gain"])
     weight = torch.from_numpy(np.minimum(1.0, d["ess"] / MIN_ESS).astype(np.float32))
     net = start_net(warm)
@@ -240,7 +240,7 @@ def fit_role(d, epochs=60, patience=8, seed=1, warm=None, colours=False, share=1
     opt = torch.optim.AdamW(net.parameters(), lr=3e-4, weight_decay=1e-2)
 
     def loss(i, turn=None):
-        xi, mi, gi, bi = x[i], mask[i], gain[i], base[i]
+        xi, mi, gi, bi = x[i].float(), mask[i], gain[i], base[i]
         if turn is not None:
             index, cards = turn
             xi, mi, gi, bi = xi[:, index], mi[:, cards], gi[:, cards], torch.argsort(cards)[bi]
@@ -267,7 +267,7 @@ def fit_role(d, epochs=60, patience=8, seed=1, warm=None, colours=False, share=1
 
     def result(i, threshold):
         with torch.no_grad():
-            card = chosen(cc.gains(net, x[i], mask[i], base[i]), base[i], threshold)
+            card = chosen(cc.gains(net, x[i].float(), mask[i], base[i]), base[i], threshold)
         pick_ = lambda t: t[i].gather(1, card[:, None])[:, 0].numpy()
         return pick_(gain), pick_(torch.from_numpy(d["reussite"])), float((card != base[i]).float().mean()), d["donne"][i.numpy()]
 
@@ -299,14 +299,19 @@ def best_fit(job):
 
 
 def fit(a):
-    parts = [np.load(p) for p in a.fit]
-    d = {k: np.concatenate([p[k] for p in parts]) for k in parts[0].files}
+    wanted, parts = [ROLES.index(r) for r in a.only.split(",")], []
+    for path in a.fit:  # seulement les roles demandes : toutes les notes ne tiennent plus en memoire
+        with np.load(path) as p:
+            mine = np.isin(p["role"], wanted)
+            parts.append({k: p[k][mine] for k in p.files})
+    d = {k: np.concatenate([p.pop(k) for p in parts]) for k in list(parts[0])}
     show(d)
     out, jobs = {}, []
     for i, role in enumerate(ROLES):
         mine = d["role"] == i
         if mine.any():
             jobs.append((role, {k: v[mine] for k, v in d.items()}, ai_insights.load_role(a.weights, WARM[role], OBS_DIM)))
+    del d
     for role, state, threshold, r, lines in map(best_fit, jobs):
         print("\n".join([role] + lines))
         print("%s, %d positions jamais vues : %+.3f +- %.3f points par decision, reussite %+.3f +- %.3f %%, %.1f %% de cartes changees, seuil %s" % (
@@ -346,8 +351,10 @@ def duel_block(seed):
         for camp in ("decl", "def"):
             part = STATE["correcteur"].get(decl_role + ":" + camp)
             if part is not None:
+                old = STATE["ancien"].get(decl_role + ":" + camp)
                 new, changed = play(hands, dealer, b, camp, part)
-                rows.append((decl_role + ":" + camp, table, new - play(hands, dealer, b, camp, None)[0] if changed else 0.0, changed > 0))
+                gap = new - play(hands, dealer, b, camp, old)[0] if changed or old else 0.0
+                rows.append((decl_role + ":" + camp, table, gap, gap != 0 if old else changed > 0))
                 if decl_role == "emballage" and camp == "decl":
                     c = b.locked_contract
                     partner = ((c["declarer"], c["partner"])[k // 2 % 2], seed * 1000 + 20 * k)
@@ -357,7 +364,7 @@ def duel_block(seed):
 
 
 def duel(a):
-    STATE["correcteur"] = cc.load(a.duel)
+    STATE.update(correcteur=cc.load(a.duel), ancien=cc.load(a.old) if a.old else {})
     rows, seeds = [], iter(range(DUEL_SEED + a.part * 1_000_000, DUEL_SEED + (a.part + 1) * 1_000_000))
     with mp.get_context("fork").Pool(a.workers) as pool:
         while time.time() < STATE["fin"]:
@@ -378,6 +385,7 @@ def main():
     p.add_argument("--make")
     p.add_argument("--fit", nargs="+")
     p.add_argument("--duel")
+    p.add_argument("--old", help="--duel : correcteur deja en jeu, joue par l'autre bras (sans : aucun correcteur)")
     p.add_argument("--quality", action="store_true")
     p.add_argument("--out", default="correcteur.pt")
     p.add_argument("--state", help="IA d'enchere des Coriaces ; sans : depart chaud, essai du script")
