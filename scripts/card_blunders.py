@@ -24,7 +24,7 @@ sys.path.insert(0, ".")
 import numpy as np
 import torch
 
-from agents import expert_bot, rollouts
+from agents import card_corrector, expert_bot, rollouts
 from engine.bidding import Bidding
 from engine.cards import NUM_CARDS, NUM_PLAYERS, suit_of, trick_winner
 from engine.observation import OBS_DIM, build_fast_into
@@ -199,7 +199,8 @@ def judge(game, seat, contract, decl, camp, answers, log, nets, rng):
     return {ia: found.get(card) for ia, card in answers.items()}, ess, [ia for ia, card in answers.items() if card in unsure]
 
 
-def audit(hands, dealer, b, log, nets, camp, rng):
+def play_through(hands, dealer, b, camp, rng):
+    """Joue la donne, le camp etudie comme en jeu. -> (donne finie, {1er pli ou non: [(position, siege)]} des vrais choix de ce camp)"""
     contract = b.locked_contract
     _, decl = declarer_role_and_seats(contract)
     game = dispatch_play_phase2(contract, [list(h) for h in hands], dealer, b.bid_summary, True)
@@ -215,6 +216,13 @@ def audit(hands, dealer, b, log, nets, camp, rng):
         else:
             card = expert_bot.choose_card(game, seat) if style[seat] == "expert" else game_card(game, contract)
         game.step(seat, card)
+    return game, spots
+
+
+def audit(hands, dealer, b, log, nets, camp, rng):
+    contract = b.locked_contract
+    _, decl = declarer_role_and_seats(contract)
+    game, spots = play_through(hands, dealer, b, camp, rng)
     first = rng.random() < FIRST_TRICK
     pool = spots[first] or spots[not first]
     if not pool:
@@ -223,6 +231,8 @@ def audit(hands, dealer, b, log, nets, camp, rng):
     answers = {"jeu": game_card(spot, contract), "expert": expert_bot.choose_card(spot, seat)}
     if game_ai.hybrid_applies(contract, seat):
         answers["reseau"] = net_cards([spot])[0]
+    if "correcteur" in STATE:
+        answers["corrige"] = card_corrector.correct(STATE["correcteur"].get(role_name(contract) + ":" + camp), spot, seat, answers["jeu"])
     t = time.time()
     faults, ess, unsure = judge(spot, seat, contract, decl, camp, answers, log, nets, rng)
     return {"pli": spot.trick_count + 1, "position": len(spot.current_trick) + 1, "main": spot.hands[seat], "siege": seat, "plis": spot.tricks_won,
@@ -282,7 +292,7 @@ def report(rows):
     for role in sorted({r["role"] for r in rows}):
         for table in ("Coriaces", "bots", None):
             mine = [r for r in rows if r["role"] == role and table in (None, r["table"])]
-            for ia in ("jeu", "expert", "reseau"):
+            for ia in ("jeu", "expert", "reseau", "corrige"):
                 seen = [r for r in mine if ia in r["reponses"]]
                 if not seen:
                     continue
@@ -313,6 +323,7 @@ def main():
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--weights", default="godot_weights_ingame")
     p.add_argument("--only", default="", help="roles qui commencent ainsi, ex. misere_ ou emballage,solo")
+    p.add_argument("--corrector", help="agents/card_corrector.py : ajoute la ligne « corrige »")
     p.add_argument("--raw")
     p.add_argument("--merge", nargs="+")
     a = p.parse_args()
@@ -329,6 +340,8 @@ def main():
     torch.set_num_threads(1)
     STATE.update(net=load(torch.load(a.state, map_location="cpu")["net"] if a.state else warm_net().state_dict()), plein=set(), part={}, seul=tuple(a.only.split(",")),
                  fin=start + 60 * a.minutes)
+    if a.corrector:
+        STATE["correcteur"] = card_corrector.load(a.corrector)
     m.STATE["shapes"] = collections.defaultdict(lambda: 1.0) if a.workers == 1 else m.shape_ratio(sum((m.shape_block(SEED + 900_000_000 + i) for i in range(4)), collections.Counter()))
     count, seeds = collections.Counter(), iter(range(SEED + a.part * 1_000_000, SEED + (a.part + 1) * 1_000_000))
     while time.time() < STATE["fin"]:
