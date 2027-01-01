@@ -1,4 +1,4 @@
-"""Verifie scripts/train_card.py et agents/card_corrector.py. Usage : python scripts/test_train_card.py [dossier des poids]"""
+"""Verifie scripts/train_card.py (notes, duel) et agents/card_corrector.py ; apprentissage : scripts/test_card_fit.py. Usage : python scripts/test_train_card.py [dossier des poids]"""
 
 import collections
 import os
@@ -13,14 +13,17 @@ import torch
 
 from agents import card_corrector as cc
 from agents import rollouts
-from engine.cards import NUM_CARDS
+from engine.cards import NUM_CARDS, NUM_PLAYERS
+from engine.observation import BID_SEAT_DIM, OBS_DIM, _OFF
+from scripts import ai_insights
 from scripts import card_blunders as cb
 from scripts import train_card as t
 from scripts import train_free_bid
 from scripts.expert_bid_ab import load_game_ai
-from scripts.train import declarer_role_and_seats, real_points_by_seat
+from scripts.train import declarer_role_and_seats, dispatch_play_phase2, real_points_by_seat
 
-load_game_ai(sys.argv[1] if len(sys.argv) > 1 else "godot_weights_ingame")
+WEIGHTS = sys.argv[1] if len(sys.argv) > 1 else "godot_weights_ingame"
+load_game_ai(WEIGHTS)
 train_free_bid.CURRENT_BOTS = True
 t.m.STATE["shapes"] = collections.defaultdict(lambda: 1.0)
 t.STATE.update(net=train_free_bid.warm_net().eval(), fin=float("inf"))
@@ -89,28 +92,45 @@ with torch.no_grad():
         camp, _, hands, dealer, b, _, _ = samples[role][0]
         assert t.play(hands, dealer, b, camp, None) == t.play(hands, dealer, b, camp, {"net": net, "seuil": float("inf")})
 
+    # Partenaire au hasard : jamais corrige, et le meme d'un bras a l'autre.
+    camp, _, hands, dealer, b, _, _ = samples["emballage:decl"][0]
+    c = b.locked_contract
+    real_correct, asked = cc.correct, set()
+    cc.correct = lambda part, game, seat, base: asked.add(seat) or base
+    first = t.play(hands, dealer, b, camp, None, (c["partner"], 7))
+    assert first == t.play(hands, dealer, b, camp, {}, (c["partner"], 7)) and asked == {c["declarer"]}, asked
+    cc.correct = real_correct
 
-# 4. Apprentissage : un gain qui depend de l'observation est trouve ; un pur bruit ne change rien de bon ni de mauvais.
-def fake(signal, n=6000):
-    r = np.random.default_rng(1)
-    d = {"x": np.zeros((n, cc.INPUT_DIM), np.float16), "mask": np.zeros((n, NUM_CARDS), bool), "base": np.zeros(n, np.int64),
-         "ess": np.full(n, 40.0), "donne": np.arange(n) // 2}
-    d["mask"][:, :5] = True
-    d["x"][:, :20] = r.integers(0, 2, (n, 20))
-    d["x"][:, cc.OBS_DIM] = 1
-    d["gain"] = np.where(d["mask"], r.normal(0, 3, (n, NUM_CARDS)), 0).astype(np.float32)
-    d["gain"][:, 3] += np.where(d["x"][:, 7] == 1, 4, -4) * signal
-    d["gain"][:, 0] = 0
-    d["reussite"] = d["gain"] / 100
-    return d
+    # Couleurs : l'entree permutee est celle de la donne permutee (sauf le rang max des annonces, approche assumee).
+    fixed = np.ones(OBS_DIM, bool)
+    for r in range(NUM_PLAYERS):
+        fixed[_OFF["Ls"] + r * BID_SEAT_DIM + 8:_OFF["Ls"] + (r + 1) * BID_SEAT_DIM - 4] = False
+    perm = (2, 0, 3, 1)
+    move = lambda card: perm[card // 13] * 13 + card % 13
+    index, cards = t.recolour(perm)
+    for role in t.ROLES:
+        _, _, hands, dealer, b, _, _ = samples[role][0]
+        contract = b.locked_contract
+        other = {k: perm[v] if k in ("suit", "trump") and v is not None else v for k, v in contract.items()}
+        summary = [{k: [v[perm.index(s)] for s in range(4)] if k in ("proposed", "emballed") else v for k, v in e.items()} for e in b.bid_summary]
+        one = dispatch_play_phase2(contract, [list(h) for h in hands], dealer, b.bid_summary, True)
+        two = dispatch_play_phase2(other, [sorted(map(move, h)) for h in hands], dealer, summary, True)
+        while not one.done:
+            legal = [x for x, ok in enumerate(one.legal_action_mask(one.turn)) if ok]
+            card = rng.choice(legal)
+            x, y = cc.inputs(one, one.turn, card), cc.inputs(two, two.turn, move(card))
+            assert np.array_equal(x[index.numpy()][:OBS_DIM][fixed], y[:OBS_DIM][fixed]) and np.array_equal(x[index.numpy()][OBS_DIM:], y[OBS_DIM:]), role
+            assert np.array_equal(np.asarray(one.legal_action_mask(one.turn))[cards.numpy()], np.asarray(two.legal_action_mask(two.turn)))
+            one.step(one.turn, card), two.step(two.turn, move(card))
 
+# Depart chaud : memes couches cachees que le reseau existant, aucune correction.
+for role in t.ROLES:
+    old = ai_insights.load_role(WEIGHTS, t.WARM[role], OBS_DIM)
+    x = torch.rand(3, cc.INPUT_DIM)
+    new = t.start_net(old)
+    assert torch.allclose(new.trunk(x), old.trunk(x[:, :OBS_DIM]), atol=1e-5) and not new(x)[0].any()
 
-_, threshold, good = t.fit_role(fake(1), epochs=30)
-assert threshold is not None and good["points"][0] > 1.5 and 0.35 < good["change"] < 0.65, good
-_, threshold, bad = t.fit_role(fake(0), epochs=30)
-assert threshold is None or abs(bad["points"][0]) < 3 * bad["points"][1] + 0.05, bad
-
-# 5. Notes enregistrees puis relues a l'identique.
+# 4. Notes enregistrees puis relues a l'identique.
 with tempfile.TemporaryDirectory() as tmp:
     path = os.path.join(tmp, "n.npz")
     t.save([{"role": 0, "donne": 3, **row}] * 2, path)

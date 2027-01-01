@@ -160,7 +160,8 @@ if [[ "${AB_PART:-}" == cartes_* ]]; then
   fetch_state tour_8 tour_8.pt
   python -u scripts/test_train_card.py & t1=$!
   python -u scripts/test_card_blunders.py & t2=$!
-  wait "$t1"; wait "$t2"
+  python -u scripts/test_card_fit.py & t3=$!
+  wait "$t1"; wait "$t2"; wait "$t3"
   N="${AB_PART#*_}"
   if [ $((N % 100)) -lt 50 ]; then ONLY=misere_etalee:def; else ONLY=solo:decl,emballage:decl; fi
   python -u scripts/train_card.py --make "$AB_PART.npz" --state tour_8.pt --only "$ONLY" --minutes "${FREE_MINUTES:-300}" --part "$N" --workers 4
@@ -169,6 +170,37 @@ if [[ "${AB_PART:-}" == cartes_* ]]; then
     python -u scripts/train_card.py --fit "$AB_PART.npz" --out essai.pt
     python -u scripts/train_card.py --duel essai.pt --state tour_8.pt --minutes 3 --part "$N" --workers 4
   fi
+  exit 0
+fi
+# part=qualite_<n> : 400 ou 1 200 mondes candidats (train_card.py --quality). 910 etalee, 960 solo et emballage. Mesure seule.
+if [[ "${AB_PART:-}" == qualite_* ]]; then
+  fetch_state tour_8 tour_8.pt
+  N="${AB_PART#*_}"
+  if [ $((N % 100)) -lt 50 ]; then ONLY=misere_etalee:def; else ONLY=solo:decl,emballage:decl; fi
+  python -u scripts/train_card.py --quality --state tour_8.pt --only "$ONLY" --minutes "${FREE_MINUTES:-120}" --part "$N" --workers 4
+  exit 0
+fi
+# part=apprend_<nom> : apprentissage sur les notes cartes_1 a cartes_99 -> correcteur_<nom>.pt (train_card.py --fit).
+if [[ "${AB_PART:-}" == apprend_* ]]; then
+  python -u scripts/test_card_fit.py
+  gh release download checkpoint-latest -p 'cartes_?.npz' -p 'cartes_??.npz' -D notes
+  python -u scripts/train_card.py --fit notes/*.npz --out "correcteur_${AB_PART#*_}.pt"
+  gh release upload checkpoint-latest "correcteur_${AB_PART#*_}.pt" --clobber
+  exit 0
+fi
+# part=bancfinal_<nom>_<n> (21 a 49 etalee, 50 a 99 solo et emballage) et part=corrduel_<nom>_<n> : ce correcteur est juge. Mesure seule.
+if [[ "${AB_PART:-}" == bancfinal_* || "${AB_PART:-}" == corrduel_* ]]; then
+  IFS=_ read -r KIND NOM N <<< "$AB_PART"
+  fetch_state tour_8 tour_8.pt
+  gh release download checkpoint-latest -p "correcteur_$NOM.pt" -D .
+  if [ "$KIND" = corrduel ]; then
+    python -u scripts/train_card.py --duel "correcteur_$NOM.pt" --state tour_8.pt --minutes "${FREE_MINUTES:-120}" --part "$N" --workers 4
+    exit 0
+  fi
+  [ "$N" -ge 21 ] && [ "$N" -le 99 ]
+  if [ "$N" -lt 50 ]; then ONLY=misere_etalee:def; else ONLY=solo:decl,emballage:decl; fi
+  python -u scripts/card_blunders.py --state tour_8.pt --corrector "correcteur_$NOM.pt" --only "$ONLY" --minutes "${FREE_MINUTES:-300}" --part "$N" --workers 4 --raw "$AB_PART.jsonl.gz"
+  gh release upload checkpoint-latest "$AB_PART.jsonl.gz" --clobber
   exit 0
 fi
 # part=fautes_<n> : banc de fautes grossieres du jeu de la carte, encheres du tour 3 en jeu (scripts/card_blunders.py). Mesure seule.
