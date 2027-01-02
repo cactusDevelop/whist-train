@@ -101,5 +101,6 @@ t.setup(sys.argv[1] if len(sys.argv) > 1 else "godot_weights_ingame", parts, Non
 rows = [r for s in range(8, 14) for r in t.bids_block(s)]
 assert all(len(set(r["points"])) == 1 for r in rows if r["contrat"].rsplit(":", 1)[0] not in t.EXPERT_KINDS)
 assert any(len(set(r["points"])) > 1 for r in rows) and set(rows[0]["apres"]) == set(t.GRANDE_VARIANTS)
+assert any("bots" in r for r in rows) and all(r["table"] == "bots" and len(r["bots"]) == 3 for r in rows if "bots" in r)
 t.report("grande", rows)
 print("OK")

@@ -3,12 +3,15 @@
 import collections
 import copy
 import json
+import random
 import sys
 
 sys.path.insert(0, ".")
 
 import torch
 
+from agents import card_corrector as cc
+from scripts import after_corrector, raise_on_top_ab
 from scripts import bid_margin as m
 from scripts import search_pilot as s
 from scripts import train_free_bid
@@ -35,6 +38,19 @@ for table, seed in (("bots", 11), ("bots", 12), ("IA", 13)):
     wrong = copy.deepcopy(rows)
     next(r for r in wrong if r["etapes"])["etapes"][0]["p"] += 0.01
     assert s.replay_block((seed, table, wrong)) is None
+
+# Carte du jeu actuel : le rejeu retombe sur les memes donnes ; le siege laisse a l'humain n'est jamais celui de l'IA.
+real_load, real_play, humans = cc.load, after_corrector.play, []
+cc.load = lambda path: {r: {"net": cc.new_net().eval(), "seuil": 0.0} for r in ("solo:decl", "misere_etalee:def")}
+after_corrector.play = lambda b, h, d, parts, skip, expert_def: humans.append((skip, expert_def)) or real_play(b, h, d, parts, skip, expert_def)
+after_corrector.use_current_cards("", ("misere_grande",))
+m.STATE["table"] = "IA"
+rows = json.loads(json.dumps(m.block(14)))
+assert s.replay_block((14, "IA", rows)) is not None and humans and all(x[0] in range(4) for x in humans)
+raise_on_top_ab.CARDS = lambda b, h, d, human: ([human] * 4, None)
+b = after_corrector.auction({}, *next(s.deals(random.Random(1))))
+assert b.general_pass or all(raise_on_top_ab.points(b, [[c] for c in range(4)], 0, x)[0][0] != x for x in range(4))
+raise_on_top_ab.CARDS, cc.load, after_corrector.play = None, real_load, real_play
 
 d = s.STATE["data"] = s.tensors(blocks, net)
 n = len(d["run"])

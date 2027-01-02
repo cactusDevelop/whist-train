@@ -75,9 +75,15 @@ def auction(hands, dealer, trou, modes, watch=None, low=None):
     return b
 
 
-def points(b, hands, dealer):
+CARDS = None  # fonction (b, hands, dealer, siege humain) -> (points, jeu) : carte du jeu actuel (scripts/after_corrector.py, use_current_cards)
+
+
+def points(b, hands, dealer, seat=None):
+    """seat : siege de l'IA notee ; avec CARDS, un autre siege, fixe par sa main, joue sans correcteur, comme l'humain."""
     if b.general_pass:
         return [0.0] * NUM_PLAYERS, None
+    if CARDS is not None:
+        return CARDS(b, hands, dealer, None if seat is None else (seat + 1 + sum(hands[seat]) % 3) % NUM_PLAYERS)
     game, _, _, pts = game_ai.play(b, hands, dealer, True)
     return pts, game
 

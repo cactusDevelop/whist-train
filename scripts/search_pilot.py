@@ -85,7 +85,7 @@ def replay_block(args):
                 out.append((k, np.array(full_observation(before, seat, hands[seat]), dtype=np.float32), legal_mask(before, seat, hands[seat]).numpy(), step))
             if next(steps, None) is not None:
                 return None
-        item = source.send(next_pack(b, points(b, hands, dealer)[1], dealer))
+        item = source.send(next_pack(b, points(b, hands, dealer, seat)[1], dealer))
     return seed, out
 
 
@@ -230,8 +230,8 @@ def fresh_block(seed):
             if same and table == "IA":
                 rows.append((table, seed, 0.0, False))
                 continue
-            pts, game = points(ref, hands, dealer)
-            rows.append((table, seed, 0.0 if same else points(alt, hands, dealer)[0][seat] - pts[seat], not same))
+            pts, game = points(ref, hands, dealer, seat)
+            rows.append((table, seed, 0.0 if same else points(alt, hands, dealer, seat)[0][seat] - pts[seat], not same))
         item = source.send(next_pack(ref, game, dealer))
     return rows
 
@@ -259,10 +259,15 @@ def main():
     p.add_argument("--current-bots", action="store_true")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--weights", default="godot_weights_ingame")
+    p.add_argument("--corrector", help="correcteur_v2.pt : carte du jeu actuel dans les notes et le match")
+    p.add_argument("--expert-defence", nargs="*", default=[], help="contrats defendus par ExpertBot, ex. misere_grande")
     a = p.parse_args()
     start = time.time()
     load_game_ai(a.weights)
     train_free_bid.CURRENT_BOTS = a.current_bots  # avant le fork
+    if a.corrector:
+        from scripts.after_corrector import use_current_cards  # ici : ce script importe bid_margin
+        use_current_cards(a.corrector, a.expert_defence)
     torch.set_grad_enabled(False)
     torch.set_num_threads(1)
     STATE["net"] = load(torch.load(a.state, map_location="cpu")["net"])

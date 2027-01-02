@@ -194,7 +194,7 @@ def study(entry, log, hands, dealer, nets, ref_b, ref, draw, rng):
         for a in [action] + others:
             b = deviate(before, seat, a, w, nets, seed)
             twin = next((v for x, v in played if same_auction(x, b)), None)
-            played.append((b, points(b, w, dealer)[0][seat] if twin is None else twin))
+            played.append((b, points(b, w, dealer, seat)[0][seat] if twin is None else twin))
         for a, (_, v) in zip(others, played[1:]):
             gains[a].append(v - played[0][1])
     out, different = [], len({str(w) for w in worlds})  # un monde tire deux fois ne compte qu'une fois dans l'erreur type
@@ -202,7 +202,7 @@ def study(entry, log, hands, dealer, nets, ref_b, ref, draw, rng):
         m = sum(d) / len(d)
         se = math.sqrt(sum((x - m) ** 2 for x in d) / (len(d) - 1) / different)
         b = deviate(before, seat, a, hands, nets, draw)
-        out.append((a, float(probs[a]), m, se, 0.0 if same_auction(b, ref_b) else points(b, hands, dealer)[0][seat] - ref))
+        out.append((a, float(probs[a]), m, se, 0.0 if same_auction(b, ref_b) else points(b, hands, dealer, seat)[0][seat] - ref))
     return {"tiree": action, "p": float(probs[action]), "ess": ess, "exact": exact, "notees": out}
 
 
@@ -222,7 +222,7 @@ def block(seed):
         else:
             log = []
             b = finish(Bidding(dealer), hands, nets, log)
-        pts, game = points(b, hands, dealer)
+        pts, game = points(b, hands, dealer, seat)
         if trou is None:
             think = random.Random(draw)  # a part : la suite des donnes ne depend pas du nombre de mondes
             steps = [study(x, log[:i], hands, dealer, nets, b, pts[seat], draw + i, think) for i, x in enumerate(log) if x[1] == seat]
@@ -279,10 +279,15 @@ def main():
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--current-bots", action="store_true", help="bots actuels du jeu : passe parole, sans reseau d'annonce")
     p.add_argument("--raw", help="fichier .jsonl.gz, une ligne par donne")
+    p.add_argument("--corrector", help="correcteur_v2.pt : carte du jeu actuel dans les notes et le match")
+    p.add_argument("--expert-defence", nargs="*", default=[], help="contrats defendus par ExpertBot, ex. misere_grande")
     a = p.parse_args()
     start = time.time()
     load_game_ai(a.weights)
     train_free_bid.CURRENT_BOTS = a.current_bots  # avant le fork
+    if a.corrector:
+        from scripts.after_corrector import use_current_cards  # ici : ce script importe bid_margin
+        use_current_cards(a.corrector, a.expert_defence)
     torch.set_grad_enabled(False)
     torch.set_num_threads(1)
     state = torch.load(a.state, map_location="cpu")["net"] if a.state else warm_net().state_dict()

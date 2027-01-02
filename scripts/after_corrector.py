@@ -31,6 +31,7 @@ from engine.bidding import _ABONDANCE_BASE, _MISERE_BASE, _SOLO_BASE, _SOLO_CHEL
 from engine.cards import NUM_PLAYERS
 from scripts import bid_margin as m
 from scripts import card_blunders as cb
+from scripts import raise_on_top_ab
 from scripts import train_card, train_free_bid
 from scripts.expert_bid_ab import load_game_ai
 from scripts.free_bid_table import line
@@ -84,6 +85,15 @@ def play(b, hands, dealer, parts, skip=None, expert_def=False):
     return real_points_by_seat(kind, game, contract), game
 
 
+def use_current_cards(path, expert_kinds=()):
+    """Notes et matchs d'encheres joues avec le correcteur ; expert_kinds : contrats defendus par ExpertBot. A appeler avant le fork."""
+    parts = cc.load(path)
+
+    def cards(b, hands, dealer, human):
+        return play(b, hands, dealer, parts, human, expert_def=cb.role_name(b.locked_contract) in expert_kinds)
+    raise_on_top_ab.CARDS = cards
+
+
 def label(b, seat):
     """Contrat de la donne, vu de ce siege."""
     if b.general_pass:
@@ -113,18 +123,19 @@ def bids_block(seed):
             grande = STATE.get("grande")
             one, game = play(b, hands, dealer, STATE["parts"], human) if grande and trou is None else play(b, hands, dealer, {})
             ok = None if game is None else cb.success(b.locked_contract, game, declarer_role_and_seats(b.locked_contract)[1])
-            pts, won = [one[seat]], [ok]
+            pts, won, every = [one[seat]], [ok], [one]
             live = game is not None and trou is None and any(x.startswith(cb.role_name(b.locked_contract) + ":") for x in STATE["parts"])
             if grande:
                 live = game is not None and trou is None and cb.role_name(b.locked_contract) in EXPERT_KINDS
             for skip in (None, human):
                 p, g = play(b, hands, dealer, STATE["parts"], skip, expert_def=bool(grande)) if live else (one, game)
                 pts.append(p[seat])
+                every.append(p)
                 won.append(None if g is None else cb.success(b.locked_contract, g, declarer_role_and_seats(b.locked_contract)[1]))
-            return pts, won, game
+            return pts, won, game, every
 
         b = bid(STATE["net"])
-        pts, won, game = scores(b)
+        pts, won, game, every = scores(b)
         gains, after = {}, {}
         if trou is None:  # donnes a Trou jamais corrigees : hors mesure
             seen = [(b, pts)]
@@ -138,6 +149,10 @@ def bids_block(seed):
                 if twin is not pts:
                     gains[name] = [x - y for x, y in zip(twin, pts)]
             out.append({"bloc": seed, "table": table, "contrat": label(b, seat), "points": pts, "reussite": won, "gains": gains, "apres": after})
+            if game is not None and table == "bots" and cb.role_name(b.locked_contract) in EXPERT_KINDS:
+                decl = [s for s in declarer_role_and_seats(b.locked_contract)[1] if s != seat]  # annonce par les bots normaux
+                if decl:
+                    out[-1]["bots"] = [sum(x[s] for s in decl) / len(decl) for x in every]
         item = source.send(next_pack(b, game, dealer))
     return out
 
@@ -247,6 +262,7 @@ def report(mode, rows):
             for kind in EXPERT_KINDS:
                 for i, regime in enumerate(regimes):
                     line("%s annoncee par l'IA, %s : points" % (kind, regime), [(r["bloc"], r["points"][i]) for r in rows if r["contrat"] == kind + ":decl"])
+                    line("%s annoncee par les bots, %s : points" % (kind, regime), [(r["bloc"], r["bots"][i]) for r in rows if "bots" in r and r["contrat"].startswith(kind + ":")])
         for name in variants:
             changed = sum(name in r["gains"] for r in rows)
             print("%s : %.2f %% de donnes changees" % (name, 100 * changed / max(1, len(rows))))

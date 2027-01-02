@@ -45,7 +45,13 @@ if [[ "${AB_PART:-}" == table_* ]]; then
   exit 0
 fi
 # Reseau de depart d'un tour : 1 = IA de 11 h ; 0 (essai de la chaine, notes du tour 7) = copie du tour 6 ; 2 = copie du pilote ; 5 = gagnante de tour4b ; ensuite = copie du tour precedent.
-tour_base() { case "$1" in 1) echo chaude_aveugle_0.01_0_1 ;; 2) echo pilote_1 ;; 5) echo depart_5 ;; 0|8) echo tour_6 ;; *) echo "tour_$(($1 - 1))" ;; esac; }
+tour_base() { case "$1" in 1) echo chaude_aveugle_0.01_0_1 ;; 2) echo pilote_1 ;; 5) echo depart_5 ;; 0) echo tour_8 ;; 8) echo tour_6 ;; *) echo "tour_$(($1 - 1))" ;; esac; }
+# tour 9 et plus : carte du jeu avec le correcteur v2 (docs/mesures/tour9-20270102.md) ; ci/expert_defence = contrats defendus par ExpertBot
+fetch_cards() {
+  CARDS=(); if [ "$1" != 0 ] && [ "$1" -lt 9 ]; then return 0; fi  # 0 : essai de la chaine du tour 9
+  gh release download checkpoint-latest -p correcteur_v2.pt -D . --clobber
+  CARDS=(--corrector correcteur_v2.pt --expert-defence $(cat ci/expert_defence))
+}
 fetch_state() {
   gh release download checkpoint-latest -p "free_bid-$1.pt.enc" -D . --clobber
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:STATE_KEY -in "free_bid-$1.pt.enc" -out "$2"
@@ -253,12 +259,13 @@ fi
 # part=notes_<tour>_<bots|IA>_<graine> : notes simulees des decisions du reseau de depart de ce tour. FREE_MINUTES = duree.
 if [[ "${AB_PART:-}" == notes_* ]]; then
   IFS=_ read -r _ TOUR TTABLE TSEED <<< "$AB_PART"
-  BOTS=(); if [ "$TOUR" -ge 8 ]; then BOTS=(--current-bots); fi
+  BOTS=(); if [ "$TOUR" = 0 ] || [ "$TOUR" -ge 8 ]; then BOTS=(--current-bots); fi
   fetch_state "$(tour_base "$TOUR")" free_bid.pt
+  fetch_cards "$TOUR"
   python -u scripts/test_bid_margin.py "${BOTS[@]}"
   RAW="marge_${TTABLE}_$TSEED.jsonl.gz"
   python -u scripts/bid_margin.py --state free_bid.pt --table "$TTABLE" --deals 60000 --minutes "$FREE_MINUTES" --workers 4 \
-    --weights godot_weights_ingame --seed "$TSEED" --raw "$RAW" "${BOTS[@]}"
+    --weights godot_weights_ingame --seed "$TSEED" --raw "$RAW" "${BOTS[@]}" "${CARDS[@]}"
   gh release upload checkpoint-latest "$RAW" --clobber
   exit 0
 fi
@@ -298,11 +305,16 @@ fi
 # Reussi : table avec l'humain simule, et tour suivant si ci/tours_stop_at (UTC) laisse le temps. tour_0 : essai de la chaine, sans suite.
 if [[ "${AB_PART:-}" == tour_* ]]; then
   TOUR="${AB_PART#tour_}"
-  if [ "$TOUR" = 0 ]; then WANT=$'marge_bots_61.jsonl.gz\nmarge_IA_61.jsonl.gz'; MIN=2; BUDGET=9; else WANT=$(names "$TOUR"); MIN=10; BUDGET=190; fi
+  if [ "$TOUR" = 0 ]; then WANT=$'marge_bots_961.jsonl.gz\nmarge_IA_961.jsonl.gz'; MIN=2; BUDGET=9; else WANT=$(names "$TOUR"); MIN=10; BUDGET=190; fi
   # tour 8 : bots actuels et notes corrigees (docs/mesures/tour8-20261231.md) ; tour_0 essaie la correction
-  BOTS=(); CAL=(); if [ "$TOUR" -ge 8 ]; then BOTS=(--current-bots); BUDGET=200; fi
+  BOTS=(); CAL=(); if [ "$TOUR" = 0 ] || [ "$TOUR" -ge 8 ]; then BOTS=(--current-bots); fi; if [ "$TOUR" -ge 8 ]; then BUDGET=200; fi
   if [ "$TOUR" = 0 ] || [ "$TOUR" -ge 8 ]; then CAL=(--calibrate); fi
   fetch_state "$(tour_base "$TOUR")" free_bid.pt
+  fetch_cards "$TOUR"; VERSUS=()
+  if [ "$TOUR" = 0 ] || [ "$TOUR" -ge 9 ]; then  # adversaire : le tour 8 du jeu, qui n'annonce plus l'etalee
+    python -c "import sys, torch; sys.path.insert(0, '.'); from scripts.after_corrector import VARIANTS, shifted; from scripts.train_free_bid import load; torch.save({'net': shifted(load(torch.load('free_bid.pt', map_location='cpu')['net']), *VARIANTS['etalee jamais']).state_dict()}, 'enjeu.pt')"
+    VERSUS=(--versus enjeu.pt)
+  fi
   python -u scripts/test_search_pilot.py "${BOTS[@]}"
   BEGIN=$(date +%s)
   END=$(( BEGIN + 60 * (FREE_MINUTES + 35) ))
@@ -324,7 +336,7 @@ if [[ "${AB_PART:-}" == tour_* ]]; then
   mkdir -p notes
   for f in $HAVE; do gh release download checkpoint-latest -p "$f" -D notes; done
   python -u scripts/search_pilot.py --tour "$((TOUR == 0 ? 2 : TOUR))" --state free_bid.pt --raw notes/*.jsonl.gz --out copie.pt --minutes "$BUDGET" --goal 0.03 --workers 4 \
-    --weights godot_weights_ingame "${BOTS[@]}" "${CAL[@]}" | tee verdict.txt
+    --weights godot_weights_ingame "${BOTS[@]}" "${CAL[@]}" "${CARDS[@]}" "${VERSUS[@]}" | tee verdict.txt
   [ "$TOUR" = 0 ] && exit 0
   openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:STATE_KEY -in copie.pt -out "free_bid-tour_$TOUR.pt.enc"
   gh release upload checkpoint-latest "free_bid-tour_$TOUR.pt.enc" --clobber
