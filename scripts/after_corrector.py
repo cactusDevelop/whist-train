@@ -116,18 +116,19 @@ def bids_block(seed):
 
         b = bid(STATE["net"])
         pts, won, game = scores(b)
-        gains = {}
+        gains, after = {}, {}
         if trou is None:  # donnes a Trou jamais corrigees : hors mesure
             seen = [(b, pts)]
             for name, net in STATE["variants"].items():
                 other = bid(net)
+                after[name] = label(other, seat)
                 twin = next((p for x, p in seen if same_auction(x, other)), None)
                 if twin is None:
                     twin = scores(other)[0]
                     seen.append((other, twin))
                 if twin is not pts:
                     gains[name] = [x - y for x, y in zip(twin, pts)]
-            out.append({"bloc": seed, "table": table, "contrat": label(b, seat), "points": pts, "reussite": won, "gains": gains})
+            out.append({"bloc": seed, "table": table, "contrat": label(b, seat), "points": pts, "reussite": won, "gains": gains, "apres": after})
         item = source.send(next_pack(b, game, dealer))
     return out
 
@@ -235,6 +236,10 @@ def report(mode, rows):
         for name in VARIANTS:
             changed = sum(name in r["gains"] for r in rows)
             print("%s : %.2f %% de donnes changees" % (name, 100 * changed / max(1, len(rows))))
+            told = [r for r in rows if "apres" in r]
+            if told:
+                n = [sum(x == "misere_etalee:decl" for x in y) for y in ([r["contrat"] for r in told], [r["apres"][name] for r in told])]
+                print("  etalees jouees par l'IA : %d -> %d (%.0f %% restent)" % (*n, 100 * n[1] / max(1, n[0])))
             for i, regime in enumerate(REGIMES):
                 for table in ("IA", "bots", None) if i == 2 else (None,):
                     line("%s, %s" % (regime, table or "deux tables"), [(r["bloc"], r["gains"].get(name, (0.0,) * 3)[i]) for r in rows if table in (None, r["table"])])
@@ -281,12 +286,14 @@ def main():
     p.add_argument("--merge", nargs="+")
     a = p.parse_args()
     if a.merge:
-        rows, seen = collections.defaultdict(list), set()
+        rows, seen, used = collections.defaultdict(list), set(), set()
         for path in a.merge:
             with gzip.open(path, "rt", encoding="utf8") as f:
                 x = json.load(f)
             assert (x["mode"], x["part"]) not in seen, "partie en double"
             seen.add((x["mode"], x["part"]))
+            used.add(x.get("correcteur", "correcteur_v2.pt"))
+            assert len(used) == 1, "correcteurs melanges"
             rows[x["mode"]] += x["rows"]
         for mode, x in rows.items():
             report(mode, x)
@@ -301,7 +308,7 @@ def main():
             for x in pool.imap_unordered(block, [next(seeds) for _ in range(4 * a.workers)]):
                 rows += x
     with gzip.open(a.raw, "wt", encoding="utf8") as f:
-        json.dump({"mode": a.mode, "part": a.part, "rows": rows}, f)
+        json.dump({"mode": a.mode, "part": a.part, "correcteur": a.corrector, "rows": rows}, f)
     report(a.mode, rows)
     print("AFTER_CORRECTOR_DONE")
 

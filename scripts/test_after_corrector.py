@@ -72,6 +72,7 @@ t.STATE["variants"]["identique"] = t.shifted(t.STATE["net"], t.ETALEE, 0.0)
 rows = t.bids_block(5) + t.bids_block(6)
 assert rows and not any("identique" in r["gains"] for r in rows) and any(r["gains"] for r in rows)
 assert all(len(r["points"]) == len(r["reussite"]) == 3 for r in rows)
+assert all(r["apres"]["identique"] == r["contrat"] for r in rows)
 t.report("bids", rows)
 t.report("defence", t.defence_block(7))
 real = t.declarer_role_and_seats

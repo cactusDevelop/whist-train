@@ -219,13 +219,14 @@ if [[ "${AB_PART:-}" == bancfinal_* || "${AB_PART:-}" == corrduel_* ]]; then
   gh release upload checkpoint-latest "$AB_PART.jsonl.gz" --clobber
   exit 0
 fi
-# part=apres_<bids|defence|suites>_<n> : ce que change le correcteur v2 (scripts/after_corrector.py). 900 et plus : essai. Mesure seule.
+# part=apres_<bids|bidsv1|defence|suites>_<n> : ce que change le correcteur v2, ou v1 (scripts/after_corrector.py). 900 et plus : essai. Mesure seule.
 if [[ "${AB_PART:-}" == apres_* ]]; then
   IFS=_ read -r _ WHAT N <<< "$AB_PART"
+  V=v2; if [ "$WHAT" = bidsv1 ]; then V=v1; WHAT=bids; fi
   fetch_state tour_8 tour_8.pt
-  gh release download checkpoint-latest -p correcteur_v2.pt -D .
-  python -u scripts/test_after_corrector.py godot_weights_ingame correcteur_v2.pt
-  python -u scripts/after_corrector.py "--$WHAT" --corrector correcteur_v2.pt --state tour_8.pt --minutes "${FREE_MINUTES:-120}" --part "$N" --workers 4 --raw "$AB_PART.json.gz"
+  gh release download checkpoint-latest -p "correcteur_$V.pt" -D .
+  python -u scripts/test_after_corrector.py godot_weights_ingame "correcteur_$V.pt"
+  python -u scripts/after_corrector.py "--$WHAT" --corrector "correcteur_$V.pt" --state tour_8.pt --minutes "${FREE_MINUTES:-120}" --part "$N" --workers 4 --raw "$AB_PART.json.gz"
   gh release upload checkpoint-latest "$AB_PART.json.gz" --clobber
   exit 0
 fi
