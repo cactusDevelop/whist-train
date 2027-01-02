@@ -219,7 +219,7 @@ if [[ "${AB_PART:-}" == bancfinal_* || "${AB_PART:-}" == corrduel_* ]]; then
   gh release upload checkpoint-latest "$AB_PART.jsonl.gz" --clobber
   exit 0
 fi
-# part=apres_<bids|bidsv1|defence|suites>_<n> : ce que change le correcteur v2, ou v1 (scripts/after_corrector.py). 900 et plus : essai. Mesure seule.
+# part=apres_<bids|bidsv1|grande|defence|suites>_<n> : ce que change le correcteur v2, ou v1 (scripts/after_corrector.py). 900 et plus : essai. Mesure seule.
 if [[ "${AB_PART:-}" == apres_* ]]; then
   IFS=_ read -r _ WHAT N <<< "$AB_PART"
   V=v2; if [ "$WHAT" = bidsv1 ]; then V=v1; WHAT=bids; fi

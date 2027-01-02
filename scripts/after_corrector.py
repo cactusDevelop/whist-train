@@ -4,6 +4,7 @@
             la meme avec une preference decalee pour ces annonces, memes donnes et memes tirages ; la carte est jouee sans v2, avec v2, et
             avec v2 sauf un autre siege (la place de l'humain).
 --defence : defense de petite, piccolo et grande, cartes du jeu (reseau) contre ExpertBot.
+--grande  : comme --bids, IA sans etalee : et si les defenseurs de grande et de petite jouaient ExpertBot ? Criteres : docs/mesures/defense-grande-20270102.md.
 --suites  : une carte choisie par le professeur avec des suites jouees par v2 vaut-elle mieux qu'avec les suites actuelles ? Jugee sur des mondes neufs.
 
 Usage : python -u scripts/after_corrector.py --bids --corrector correcteur_v2.pt --state tour_8.pt --minutes 120 --part 1 --raw r.json.gz
@@ -43,6 +44,11 @@ SOLO = list(range(_SOLO_BASE, _SOLO_CHELEM_BASE))  # solos et abondances, le rol
 VARIANTS = {"etalee jamais": (ETALEE, -50.0), "etalee -8": (ETALEE, -8.0), "etalee -4": (ETALEE, -4.0), "etalee -2": (ETALEE, -2.0),
             "solo -1": (SOLO, -1.0), "solo +1": (SOLO, 1.0), "solo +2": (SOLO, 2.0)}
 REGIMES = ("sans", "v2", "v2 sauf un siege")
+GRANDE, PETITE = ([_MISERE_BASE + MISERE_ORDER.index(k)] for k in ("grande", "petite"))
+GRANDE_VARIANTS = {"grande jamais": (GRANDE, -50.0), "grande -4": (GRANDE, -4.0), "grande -2": (GRANDE, -2.0), "grande -1": (GRANDE, -1.0),
+                   "petite jamais": (PETITE, -50.0), "petite -2": (PETITE, -2.0)}
+GRANDE_REGIMES = ("jeu actuel", "ExpertBot", "ExpertBot sauf un siege")
+EXPERT_KINDS = ("misere_grande", "misere_petite")
 DEFENCES = ("misere_petite", "misere_piccolo", "misere_grande")
 JUDGE_KEEP, JUDGE_TRIES = 100, 1000
 STATE = {}  # herite par fork
@@ -60,7 +66,7 @@ def part_of(contract, seat, decl, parts):
 
 
 def play(b, hands, dealer, parts, skip=None, expert_def=False):
-    """La donne jouee comme en jeu, corrigee a tous les sieges sauf skip. expert_def : la defense joue ExpertBot. -> (points des 4 sieges, donne finie)"""
+    """La donne jouee comme en jeu, corrigee a tous les sieges sauf skip. expert_def : la defense joue ExpertBot, sauf skip. -> (points des 4 sieges, donne finie)"""
     if b.general_pass:
         return [0.0] * NUM_PLAYERS, None
     contract = b.locked_contract
@@ -70,7 +76,7 @@ def play(b, hands, dealer, parts, skip=None, expert_def=False):
         seat = game.turn
         card = cb.game_card(game, contract)
         if not getattr(game, "pending_discards", None):
-            if expert_def and seat not in decl:
+            if expert_def and seat not in decl and seat != skip:
                 card = expert_bot.choose_card(game, seat)
             elif seat != skip:
                 card = cc.correct(part_of(contract, seat, decl, parts), game, seat, card)
@@ -104,12 +110,15 @@ def bids_block(seed):
 
         def scores(b):
             """Points et reussite du siege, un par regime ; rien a corriger : un seul jeu suffit."""
-            one, game = play(b, hands, dealer, {})
+            grande = STATE.get("grande")
+            one, game = play(b, hands, dealer, STATE["parts"], human) if grande and trou is None else play(b, hands, dealer, {})
             ok = None if game is None else cb.success(b.locked_contract, game, declarer_role_and_seats(b.locked_contract)[1])
             pts, won = [one[seat]], [ok]
             live = game is not None and trou is None and any(x.startswith(cb.role_name(b.locked_contract) + ":") for x in STATE["parts"])
+            if grande:
+                live = game is not None and trou is None and cb.role_name(b.locked_contract) in EXPERT_KINDS
             for skip in (None, human):
-                p, g = play(b, hands, dealer, STATE["parts"], skip) if live else (one, game)
+                p, g = play(b, hands, dealer, STATE["parts"], skip, expert_def=bool(grande)) if live else (one, game)
                 pts.append(p[seat])
                 won.append(None if g is None else cb.success(b.locked_contract, g, declarer_role_and_seats(b.locked_contract)[1]))
             return pts, won, game
@@ -224,23 +233,29 @@ def suites_block(seed):
 
 def report(mode, rows):
     print("=== %s : %d lignes ===" % (mode, len(rows)))
-    if mode == "bids":
+    if mode in ("bids", "grande"):
+        variants, regimes, watched = (VARIANTS, REGIMES, "misere_etalee") if mode == "bids" else (GRANDE_VARIANTS, GRANDE_REGIMES, None)
         for table in ("IA", "bots"):
             mine = [r for r in rows if r["table"] == table]
-            print("--- table %s, %d donnes ; points de l'IA par donne : sans v2, v2, v2 sauf un siege" % (table, len(mine)))
+            print("--- table %s, %d donnes ; points de l'IA par donne : %s" % (table, len(mine), ", ".join(regimes)))
             for name, n in sorted(collections.Counter(r["contrat"] for r in mine).items()):
                 x = [r for r in mine if r["contrat"] == name]
                 won = ["%.1f" % (100 * sum(r["reussite"][i] for r in x) / n) for i in range(3)] if name != "redonne" else []
                 print("  %-22s %6.2f %% des donnes ; points %s ; contrat reussi %s %%" % (
                     name, 100 * n / len(mine), " ".join("%+.2f" % (sum(r["points"][i] for r in x) / n) for i in range(3)), " ".join(won)))
-        for name in VARIANTS:
+        if mode == "grande":
+            for kind in EXPERT_KINDS:
+                for i, regime in enumerate(regimes):
+                    line("%s annoncee par l'IA, %s : points" % (kind, regime), [(r["bloc"], r["points"][i]) for r in rows if r["contrat"] == kind + ":decl"])
+        for name in variants:
             changed = sum(name in r["gains"] for r in rows)
             print("%s : %.2f %% de donnes changees" % (name, 100 * changed / max(1, len(rows))))
             told = [r for r in rows if "apres" in r]
             if told:
-                n = [sum(x == "misere_etalee:decl" for x in y) for y in ([r["contrat"] for r in told], [r["apres"][name] for r in told])]
-                print("  etalees jouees par l'IA : %d -> %d (%.0f %% restent)" % (*n, 100 * n[1] / max(1, n[0])))
-            for i, regime in enumerate(REGIMES):
+                kind = watched or "misere_" + name.split()[0]
+                n = [sum(x == kind + ":decl" for x in y) for y in ([r["contrat"] for r in told], [r["apres"][name] for r in told])]
+                print("  %s jouees par l'IA : %d -> %d (%.0f %% restent)" % (kind, *n, 100 * n[1] / max(1, n[0])))
+            for i, regime in enumerate(regimes):
                 for table in ("IA", "bots", None) if i == 2 else (None,):
                     line("%s, %s" % (regime, table or "deux tables"), [(r["bloc"], r["gains"].get(name, (0.0,) * 3)[i]) for r in rows if table in (None, r["table"])])
     elif mode == "defence":
@@ -262,19 +277,21 @@ def report(mode, rows):
             line("actuel - correcteur v2", [(r["bloc"], r["gain"]["actuel"] - r["gain"]["correcteur v2"]) for r in x])
 
 
-def setup(weights, corrector, state, fin):
+def setup(weights, corrector, state, fin, grande=False):
     load_game_ai(weights)
     train_free_bid.CURRENT_BOTS = True
     torch.set_grad_enabled(False)
     torch.set_num_threads(1)
     net = load(torch.load(state, map_location="cpu")["net"] if state else warm_net().state_dict())
-    STATE.update(net=net, parts=corrector, fin=fin, variants={k: shifted(net, *v) for k, v in VARIANTS.items()})
+    if grande:
+        net = shifted(net, *VARIANTS["etalee jamais"])
+    STATE.update(net=net, parts=corrector, fin=fin, grande=grande, variants={k: shifted(net, *v) for k, v in (GRANDE_VARIANTS if grande else VARIANTS).items()})
     train_card.STATE.update(net=net, fin=fin)
 
 
 def main():
     p = argparse.ArgumentParser()
-    for mode in ("bids", "defence", "suites"):
+    for mode in ("bids", "grande", "defence", "suites"):
         p.add_argument("--" + mode, dest="mode", action="store_const", const=mode)
     p.add_argument("--corrector")
     p.add_argument("--state")
@@ -298,10 +315,10 @@ def main():
         for mode, x in rows.items():
             report(mode, x)
         return
-    setup(a.weights, cc.load(a.corrector), a.state, time.time() + 60 * a.minutes)
+    setup(a.weights, cc.load(a.corrector), a.state, time.time() + 60 * a.minutes, a.mode == "grande")
     if a.mode == "suites":
         m.STATE["shapes"] = m.shape_ratio(sum((m.shape_block(cb.SEED + 900_000_000 + i) for i in range(4)), collections.Counter()))
-    block = {"bids": bids_block, "defence": defence_block, "suites": suites_block}[a.mode]
+    block = {"bids": bids_block, "grande": bids_block, "defence": defence_block, "suites": suites_block}[a.mode]
     rows, seeds = [], iter(range(SEED + a.part * 1_000_000, SEED + (a.part + 1) * 1_000_000))
     with mp.get_context("fork").Pool(a.workers) as pool:
         while time.time() < STATE["fin"]:

@@ -87,4 +87,19 @@ while not rows:
     seed += 1
     rows = t.suites_block(seed)
 t.report("suites", rows)
+
+# 7. Grande : seules grande et petite changent, le siege humain garde sa defense, l'IA n'annonce plus l'etalee.
+d = found["misere_grande"][0]
+decl = declarer_role_and_seats(d[3].locked_contract)[1]
+away = [s for s in range(4) if s not in decl]
+real, asked = expert_bot.choose_card, set()
+expert_bot.choose_card = lambda g, s: asked.add(s) or real(g, s)
+t.play(d[3], d[1], d[2], {}, skip=away[0], expert_def=True)
+expert_bot.choose_card = real
+assert asked == set(away[1:])
+t.setup(sys.argv[1] if len(sys.argv) > 1 else "godot_weights_ingame", parts, None, float("inf"), grande=True)
+rows = [r for s in range(8, 14) for r in t.bids_block(s)]
+assert all(len(set(r["points"])) == 1 for r in rows if r["contrat"].rsplit(":", 1)[0] not in t.EXPERT_KINDS)
+assert any(len(set(r["points"])) > 1 for r in rows) and set(rows[0]["apres"]) == set(t.GRANDE_VARIANTS)
+t.report("grande", rows)
 print("OK")
