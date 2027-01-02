@@ -219,6 +219,16 @@ if [[ "${AB_PART:-}" == bancfinal_* || "${AB_PART:-}" == corrduel_* ]]; then
   gh release upload checkpoint-latest "$AB_PART.jsonl.gz" --clobber
   exit 0
 fi
+# part=apres_<bids|defence|suites>_<n> : ce que change le correcteur v2 (scripts/after_corrector.py). 900 et plus : essai. Mesure seule.
+if [[ "${AB_PART:-}" == apres_* ]]; then
+  IFS=_ read -r _ WHAT N <<< "$AB_PART"
+  fetch_state tour_8 tour_8.pt
+  gh release download checkpoint-latest -p correcteur_v2.pt -D .
+  python -u scripts/test_after_corrector.py godot_weights_ingame correcteur_v2.pt
+  python -u scripts/after_corrector.py "--$WHAT" --corrector correcteur_v2.pt --state tour_8.pt --minutes "${FREE_MINUTES:-120}" --part "$N" --workers 4 --raw "$AB_PART.json.gz"
+  gh release upload checkpoint-latest "$AB_PART.json.gz" --clobber
+  exit 0
+fi
 # part=fautes_<n> : banc de fautes grossieres du jeu de la carte, encheres du tour 3 en jeu (scripts/card_blunders.py). Mesure seule.
 if [[ "${AB_PART:-}" == fautes_* ]]; then
   fetch_state tour_3 tour_3.pt
