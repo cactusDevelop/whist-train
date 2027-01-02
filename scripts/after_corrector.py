@@ -40,7 +40,7 @@ SEED = 3_700_000_000  # jamais vues
 BLOCK = 50
 ETALEE = [_MISERE_BASE + MISERE_ORDER.index("etalee")]
 SOLO = list(range(_SOLO_BASE, _SOLO_CHELEM_BASE))  # solos et abondances, le role « solo » du correcteur
-VARIANTS = {"etalee jamais": (ETALEE, -50.0), "etalee -2": (ETALEE, -2.0), "etalee -1": (ETALEE, -1.0), "etalee +1": (ETALEE, 1.0),
+VARIANTS = {"etalee jamais": (ETALEE, -50.0), "etalee -8": (ETALEE, -8.0), "etalee -4": (ETALEE, -4.0), "etalee -2": (ETALEE, -2.0),
             "solo -1": (SOLO, -1.0), "solo +1": (SOLO, 1.0), "solo +2": (SOLO, 2.0)}
 REGIMES = ("sans", "v2", "v2 sauf un siege")
 DEFENCES = ("misere_petite", "misere_piccolo", "misere_grande")
@@ -141,7 +141,8 @@ def defence_block(seed):
             decl = declarer_role_and_seats(b.locked_contract)[1]
             new, old = play(b, hands, dealer, {}, expert_def=True)[0], play(b, hands, dealer, {})[0]
             away = [s for s in range(NUM_PLAYERS) if s not in decl]
-            row["gain"] = sum(new[s] - old[s] for s in away) / len(away)
+            if away:  # quatre declarants : personne en defense
+                row["gain"] = sum(new[s] - old[s] for s in away) / len(away)
         out.append(row)
     return out
 
@@ -243,7 +244,7 @@ def report(mode, rows):
             print("%s :" % table, {k: "%.2f %%" % (100 * n / len(mine)) for k, n in collections.Counter(r["contrat"] for r in mine).most_common()})
         for kind in DEFENCES:
             for table in ("Coriaces", "bots", None):
-                line("%s, %s : ExpertBot - reseau" % (kind, table or "deux tables"), [(r["bloc"], r["gain"]) for r in rows if r["contrat"] == kind and table in (None, r["table"])])
+                line("%s, %s : ExpertBot - reseau" % (kind, table or "deux tables"), [(r["bloc"], r["gain"]) for r in rows if r["contrat"] == kind and "gain" in r and table in (None, r["table"])])
     else:
         for role in sorted({r["role"] for r in rows}):
             x = [r for r in rows if r["role"] == role]

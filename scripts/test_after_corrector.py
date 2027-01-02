@@ -74,6 +74,12 @@ assert rows and not any("identique" in r["gains"] for r in rows) and any(r["gain
 assert all(len(r["points"]) == len(r["reussite"]) == 3 for r in rows)
 t.report("bids", rows)
 t.report("defence", t.defence_block(7))
+real = t.declarer_role_and_seats
+t.declarer_role_and_seats = lambda c: (real(c)[0], [0, 1, 2, 3])  # quatre declarants : aucune defense a noter
+rows = t.defence_block(7)
+t.declarer_role_and_seats = real
+assert any(r["contrat"] in t.DEFENCES for r in rows) and not any("gain" in r for r in rows)
+t.report("defence", rows)
 train_card.KEEP, train_card.TRIES, t.JUDGE_KEEP, t.JUDGE_TRIES = 2, 8, 3, 9
 rows = []
 while not rows:
